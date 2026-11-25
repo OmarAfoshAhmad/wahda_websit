@@ -146,6 +146,8 @@ model Beneficiary {
   total_balance                Decimal                  @default(600) @db.Decimal(12, 2)
   remaining_balance            Decimal                  @default(600) @db.Decimal(12, 2)
   status                       BeneficiaryStatus        @default(ACTIVE)
+  /// آخر تغيير للحالة (مشغّل في القاعدة)؛ فارغ للتغييرات قبل إضافته.
+  status_changed_at            DateTime?
   created_at                   DateTime                 @default(now())
   birth_date                   DateTime?
   deleted_at                   DateTime?

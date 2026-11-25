@@ -22,6 +22,13 @@ import { BeneficiariesSelectionToolbar } from "../../components/beneficiaries-se
 import { unstable_cache } from "next/cache";
 
 // كاش إحصائيات أعداد المستفيدين — يُبطَل فور أي تغيير عبر revalidateTag("beneficiary-counts")
+/** نص التلميح على شارة الحالة: تاريخ الإيقاف أو الاكتمال أو التفعيل. */
+function statusSinceTitle(beneficiary: { status: string; status_changed_at: Date | null }) {
+  const label = beneficiary.status === "SUSPENDED" ? "تاريخ الإيقاف" : beneficiary.status === "FINISHED" ? "تاريخ الاكتمال" : "نشط منذ";
+  if (!beneficiary.status_changed_at) return beneficiary.status === "ACTIVE" ? undefined : `${label}: غير مسجل (تغيّر قبل تفعيل تتبع التاريخ)`;
+  return `${label}: ${formatDateTripoli(beneficiary.status_changed_at)}`;
+}
+
 const getCachedStatusCounts = unstable_cache(
   async () => {
     const rows = await prisma.$queryRaw<Array<{ is_deleted: boolean; status: string; _count: bigint }>>`
@@ -437,9 +444,9 @@ export default async function BeneficiariesPage({
                             />
                           )}
                           <p className="font-black text-slate-900 dark:text-white">{beneficiary.name}</p>
-                          <Badge variant={beneficiary.status === "ACTIVE" ? "success" : beneficiary.status === "SUSPENDED" ? "warning" : "default"}>
+                          <span title={statusSinceTitle(beneficiary)} className="inline-flex"><Badge variant={beneficiary.status === "ACTIVE" ? "success" : beneficiary.status === "SUSPENDED" ? "warning" : "default"}>
                             {beneficiary.status === "ACTIVE" ? "نشط" : beneficiary.status === "SUSPENDED" ? "موقوف" : beneficiary.completed_via === "MANUAL" ? "مكتمل (خصم)" : beneficiary.completed_via === "IMPORT" ? "مكتمل (استيراد)" : "مكتمل"}
-                          </Badge>
+                          </Badge></span>
                         </div>
                         <p className="mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">بطاقة: {beneficiary.card_number}</p>
                         {beneficiary.birth_date && (
@@ -596,7 +603,7 @@ export default async function BeneficiariesPage({
                           <td className="px-6 py-4 text-sm font-bold text-emerald-700 dark:text-emerald-300">{Number(beneficiary.total_balance).toLocaleString("ar-LY")} د.ل</td>
                         )}
                         <td className="px-6 py-4">
-                          <Badge variant={beneficiary.status === "ACTIVE" ? "success" : beneficiary.status === "SUSPENDED" ? "warning" : "default"}>
+                          <span title={statusSinceTitle(beneficiary)} className="inline-flex"><Badge variant={beneficiary.status === "ACTIVE" ? "success" : beneficiary.status === "SUSPENDED" ? "warning" : "default"}>
                             {beneficiary.status === "ACTIVE"
                               ? "نشط"
                               : beneficiary.status === "SUSPENDED"
@@ -606,7 +613,7 @@ export default async function BeneficiariesPage({
                               : beneficiary.completed_via === "IMPORT"
                               ? "مكتمل (استيراد)"
                               : "مكتمل"}
-                          </Badge>
+                          </Badge></span>
                         </td>
 
                         {isDeletedView && (
