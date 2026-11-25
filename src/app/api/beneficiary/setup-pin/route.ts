@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import prisma from "@/lib/prisma";
 import { getBeneficiarySessionFromRequest } from "@/lib/beneficiary-auth";
+import { recordAudit } from "@/lib/audit";
 
 /** تعيين كلمة المرور مسموح فقط بعد التحقق برمز OTP حديث وصل إلى هاتف صاحب البطاقة. */
 const OTP_WINDOW_MS = 15 * 60 * 1000;
@@ -32,9 +33,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "اختر كلمة مرور أصعب من أرقام متكررة أو متتالية" }, { status: 400 });
   }
 
-  await prisma.beneficiary.update({
+  const account = await prisma.beneficiary.update({
     where: { id: session.account_id ?? session.id },
     data: { pin_hash: await bcrypt.hash(password, 12), failed_attempts: 0, locked_until: null },
+    select: { id: true, card_number: true, company_id: true },
   });
+  await recordAudit({ id: null, username: `beneficiary:${account.card_number}` }, "BENEFICIARY_SET_PASSWORD", { beneficiary_id: account.id, card_number: account.card_number }, { companyId: account.company_id });
   return NextResponse.json({ status: "ok" });
 }

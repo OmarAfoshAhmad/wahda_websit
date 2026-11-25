@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { auditTargetClause } from "@/lib/audit-targets";
 import ExcelJS from "exceljs";
 import { requireActiveFacilitySession } from "@/lib/session-guard";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -447,7 +448,6 @@ export async function GET(request: NextRequest) {
 
   const where = {
     ...(logId ? { id: logId } : {}),
-    action: { in: TARGET_ACTIONS[target] },
     ...(actor
       ? {
         OR: [
@@ -458,13 +458,7 @@ export async function GET(request: NextRequest) {
         ],
       }
       : {}),
-    ...(searchFilter
-      ? {
-        AND: [
-          searchFilter,
-        ],
-      }
-      : {}),
+    AND: [auditTargetClause(target, TARGET_ACTIONS[target]), ...(searchFilter ? [searchFilter] : [])],
     ...(Object.keys(createdAtFilter).length > 0 ? { created_at: createdAtFilter } : {}),
   };
 

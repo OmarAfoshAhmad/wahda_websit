@@ -1,5 +1,7 @@
 "use server";
 
+import { recordAudit } from "@/lib/audit";
+
 import prisma from "@/lib/prisma";
 import ExcelJS from "exceljs";
 import { requireActiveFacilitySession } from "@/lib/session-guard";
@@ -798,6 +800,14 @@ export async function importEquestrianTransactionsAction(
 
     if (!dryRun && autoCreatedCount > 0) {
       revalidatePath("/beneficiaries");
+    }
+
+    if (!dryRun) {
+      await recordAudit(session, "IMPORT_EQUESTRIAN_TRANSACTIONS", {
+        total_rows: totalRows, inserted: insertedCount, skipped: skippedCount,
+        auto_created_beneficiaries: autoCreatedCount, purge_old: purgeOld, company_scope: companyId ?? null,
+        skipped_details: skippedDetails.slice(0, 200),
+      }, { companyId: companyId ?? null });
     }
 
     return {

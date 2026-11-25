@@ -1,5 +1,7 @@
 "use server";
 
+import { recordAudit } from "@/lib/audit";
+
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
 import type { CardNumberingStatus } from "@prisma/client";
@@ -679,6 +681,7 @@ export async function importCardNumberingAction(data: CardNumberingItem[], optio
     }
 
     revalidatePath("/admin/card-numbering");
+    await recordAudit(session, "CARD_NUMBERING_IMPORT", { source_file: options.sourceFile ?? null, prefix: options.prefix, batch_number: options.batchNumber ?? null, total: report.total, ready: report.ready, duplicate: report.duplicate, error: report.error, excluded: report.excluded });
     return { success: true, report };
   } catch (_error) {
     // FIX: كانت الرسالة عامة دائماً، فلا يمكن معرفة أي صفّ تسبب في الفشل (مثال: تاريخ غير صالح
@@ -1032,6 +1035,7 @@ export async function deleteCardNumberingArchiveItemsAction(ids: string[]) {
       where: { id: { in: ids } },
       data: { deleted_at: new Date() }
     });
+    await recordAudit(session, "CARD_NUMBERING_ARCHIVE_DELETE", { ids });
     revalidatePath("/admin/card-numbering");
     return { success: true };
   } catch (_error) {
@@ -1048,6 +1052,7 @@ export async function restoreCardNumberingArchiveItemsAction(ids: string[]) {
       where: { id: { in: ids } },
       data: { deleted_at: null }
     });
+    await recordAudit(session, "CARD_NUMBERING_ARCHIVE_RESTORE", { ids });
     revalidatePath("/admin/card-numbering");
     return { success: true };
   } catch (_error) {
@@ -1060,9 +1065,10 @@ export async function permanentlyDeleteCardNumberingArchiveItemsAction(ids: stri
   if (!session || !hasPermission(session, "manage_card_numbering")) return { error: "غير مصرح" };
 
   try {
-    await prisma.cardNumberingArchive.deleteMany({
+    const removed = await prisma.cardNumberingArchive.deleteMany({
       where: { id: { in: ids }, deleted_at: { not: null } } // أمان إضافي: الحذف النهائي فقط للمحذوف ناعما
     });
+    await recordAudit(session, "CARD_NUMBERING_ARCHIVE_PERMANENT_DELETE", { ids, deleted: removed.count });
     revalidatePath("/admin/card-numbering");
     return { success: true };
   } catch (_error) {

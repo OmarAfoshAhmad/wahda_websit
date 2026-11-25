@@ -14,6 +14,7 @@ import { TransactionRollbackButton } from "@/components/admin";
 import { BulkBeneficiaryRollbackButton } from "@/components/admin";
 import { MigrationRollbackButton } from "@/components/admin/migration-rollback-button";
 import { formatDateTimeTripoli, getStartOfDayTripoli, getEndOfDayTripoli } from "@/lib/datetime";
+import { auditTargetClause } from "@/lib/audit-targets";
 
 type TargetFilter = "all" | "beneficiaries" | "transactions" | "facilities" | "completed" | "merges" | "security";
 
@@ -125,6 +126,51 @@ const TARGET_ACTIONS: Record<TargetFilter, string[]> = {
   security: ["LOGIN", "LOGOUT", "CHANGE_PASSWORD", "CREATE_MANAGER", "UPDATE_MANAGER", "DELETE_MANAGER"],
 };
 
+const EXTRA_ACTION_LABELS: Record<string, string> = {
+  CREATE_COMPANY: "إضافة شركة",
+  UPDATE_COMPANY: "تعديل شركة",
+  DELETE_COMPANY: "حذف شركة",
+  PURGE_UNUSED_BENEFICIARIES: "حذف مستفيدين بلا حركات",
+  CREATE_SERVICE_POLICY: "إضافة سياسة خدمة",
+  UPDATE_SERVICE_POLICY: "تعديل سياسة خدمة",
+  DELETE_SERVICE_POLICY: "حذف سياسة خدمة",
+  IMPORT_DENTAL_TRANSACTIONS: "استيراد حركات أسنان",
+  IMPORT_OPTICS_TRANSACTIONS: "استيراد حركات بصريات",
+  IMPORT_EQUESTRIAN_TRANSACTIONS: "استيراد حركات فروسية",
+  IMPORT_PHYSIOTHERAPY_TRANSACTIONS: "استيراد حركات علاج طبيعي",
+  CARD_NUMBERING_IMPORT: "استيراد ترقيم بطاقات",
+  CARD_NUMBERING_ARCHIVE_DELETE: "حذف من أرشيف الترقيم",
+  CARD_NUMBERING_ARCHIVE_RESTORE: "استعادة من أرشيف الترقيم",
+  CARD_NUMBERING_ARCHIVE_PERMANENT_DELETE: "حذف نهائي من أرشيف الترقيم",
+  CARD_NUMBERING_ARCHIVE_CLEAR: "تفريغ أرشيف الترقيم",
+  PHARMACY_DISPENSE: "صرف أدوية",
+  PHARMACY_MANUAL_DISPENSE: "خصم صيدلية يدوي",
+  PHARMACY_PRESCRIPTION_CREATE: "إنشاء وصفة",
+  PHARMACY_PRESCRIPTION_ATTACHMENT: "رفع مرفق وصفة",
+  PHARMACY_PROFILE_UPDATE: "تعديل بيانات صيدلية",
+  PHARMACY_PROFILE_ONBOARDING: "إكمال بيانات صيدلية",
+  PHARMACY_CHRONIC_UNLOCK: "إعادة تفعيل دواء مزمن",
+  CHRONIC_DRUG_ADD: "إضافة دواء مزمن",
+  CHRONIC_DRUG_EDIT: "تعديل دواء مزمن",
+  CHRONIC_DRUG_STOP: "إيقاف دواء مزمن",
+  CHRONIC_DRUG_RESUME: "إعادة دواء مزمن",
+  CHRONIC_DRUG_LAST_DISPENSE: "تسجيل آخر صرف مزمن",
+  IMPORT_CHRONIC_DRUGS: "استيراد أدوية مزمنة",
+  BENEFICIARY_CHEMICAL_CHANGE: "تفعيل/إيقاف الكيميائي",
+  BENEFICIARY_SET_PASSWORD: "تعيين كلمة مرور مستفيد",
+  BULK_UPDATE_FACILITY_PERMISSION: "تعديل صلاحية جماعي",
+  STATUS_ANOMALIES_FIX: "إصلاح حالات المستفيدين",
+  BALANCE_DRIFT_FIX: "إصلاح انحراف الأرصدة",
+};
+
+const DB_TABLE_LABELS: Record<string, string> = { BENEFICIARY: "مستفيد", TRANSACTION: "حركة", INSURANCECOMPANY: "شركة", SERVICEPOLICY: "سياسة", FACILITY: "حساب/مرفق" };
+
+/** سجلات مشغّل القاعدة: DB_<الجدول>_<UPDATE|DELETE>. */
+function dbActionLabel(action: string) {
+  const [, table = "", op = ""] = action.match(/^DB_(.+)_(UPDATE|DELETE)$/) ?? [];
+  return `${op === "DELETE" ? "حذف" : "تغيير"} ${DB_TABLE_LABELS[table] ?? table} (سجل القاعدة)`;
+}
+
 function actionLabel(action: string) {
   switch (action) {
     case "CREATE_BENEFICIARY":
@@ -226,7 +272,7 @@ function actionLabel(action: string) {
     case "PURGE_LEGACY_NO_PAYMENT":
       return "تصفية بطاقة قديمة";
     default:
-      return action;
+      return EXTRA_ACTION_LABELS[action] ?? (action.startsWith("DB_") ? dbActionLabel(action) : action);
   }
 }
 
@@ -1080,15 +1126,11 @@ export default async function AuditLogPage({
     : null;
 
   const where = {
-    action: { in: TARGET_ACTIONS[target] },
     ...(actorFilter ? actorFilter : {}),
-    ...(searchFilter
-      ? {
-        AND: [
-          searchFilter,
-        ],
-      }
-      : {}),
+    AND: [
+      auditTargetClause(target, TARGET_ACTIONS[target]),
+      ...(searchFilter ? [searchFilter] : []),
+    ],
     ...(Object.keys(createdAtFilter).length > 0 ? { created_at: createdAtFilter } : {}),
     ...(completedMetadataFilter ? { metadata: completedMetadataFilter } : {}),
   };

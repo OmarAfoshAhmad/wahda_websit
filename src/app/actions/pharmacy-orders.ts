@@ -1,5 +1,7 @@
 "use server";
 
+import { recordAudit } from "@/lib/audit";
+
 import { copyFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -427,6 +429,7 @@ export async function savePharmacyOnboarding(input: { phone: string; address: st
     ...(location ? { latitude: location.latitude, longitude: location.longitude, accepts_orders: true } : {}),
   };
   await prisma.pharmacyProfile.upsert({ where: { facility_id: session.id }, create: { facility_id: session.id, accepts_orders: location !== null, ...data }, update: data });
+  await recordAudit(session, "PHARMACY_PROFILE_ONBOARDING", { phone, address, location_set: location !== null });
   return { success: true };
 }
 
@@ -456,7 +459,9 @@ export async function saveMyPharmacyProfile(input: {
     delivery_per_km: input.deliveryPerKm,
     delivery_max_km: input.deliveryMaxKm,
   };
+  const before = await prisma.pharmacyProfile.findUnique({ where: { facility_id: session.id } });
   await prisma.pharmacyProfile.upsert({ where: { facility_id: session.id }, create: { facility_id: session.id, ...data }, update: data });
+  await recordAudit(session, "PHARMACY_PROFILE_UPDATE", { before, after: data });
   return { success: true };
 }
 

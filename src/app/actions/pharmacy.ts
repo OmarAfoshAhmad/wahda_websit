@@ -28,6 +28,7 @@ import {
 import { cancelTransactionInTx } from "@/lib/transaction-cancel";
 import { notifyBeneficiaryOfDispense } from "@/lib/pharmacy/dispense-notify";
 import { formatDateTripoli } from "@/lib/datetime";
+import { recordAudit } from "@/lib/audit";
 
 type PharmacySession = NonNullable<Awaited<ReturnType<typeof getSessionWithFreshPermissions>>>;
 type Tx = Omit<typeof prisma, "$connect" | "$disconnect" | "$on" | "$transaction" | "$use" | "$extends">;
@@ -247,6 +248,7 @@ export async function uploadPharmacyPrescriptionAttachment(formData: FormData) {
           storage_path: stored.storagePath,
         },
       });
+      await recordAudit(access.session, "PHARMACY_PRESCRIPTION_ATTACHMENT", { prescription_id: prescriptionId, kind, file_name: stored.fileName, replaced: previous.length }, { tx });
       return previous;
     });
     await Promise.all(replaced.map((item) => unlink(path.join(/* turbopackIgnore: true */ process.cwd(), item.storage_path)).catch(() => undefined)));
@@ -305,6 +307,7 @@ export async function createPharmacyPrescription(input: {
       },
       select: { id: true },
     });
+    await recordAudit(session, "PHARMACY_PRESCRIPTION_CREATE", { prescription_id: prescription.id, beneficiary_id: beneficiary.id, category: input.category }, { companyId: input.companyId, tx });
     return { success: true, prescriptionId: prescription.id };
   });
 }

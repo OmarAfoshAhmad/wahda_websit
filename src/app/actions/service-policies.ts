@@ -1,5 +1,7 @@
 "use server";
 
+import { recordAudit } from "@/lib/audit";
+
 import { revalidatePath } from "next/cache";
 import prisma from "@/lib/prisma";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
@@ -250,6 +252,7 @@ export async function upsertServicePolicy(data: {
       : null;
 
     const policy = await prisma.$transaction(async (tx) => {
+      const before = data.id ? await tx.servicePolicy.findUnique({ where: { id: data.id }, include: { pharmacy_config: true, equestrian_config: true } }) : null;
       const savedPolicy = data.id ? await tx.servicePolicy.update({
         where: { id: data.id },
         data: {
@@ -292,6 +295,12 @@ export async function upsertServicePolicy(data: {
           },
         });
       }
+      await recordAudit(session, data.id ? "UPDATE_SERVICE_POLICY" : "CREATE_SERVICE_POLICY", {
+        policy_id: savedPolicy.id,
+        service_type: selectedServiceType.code,
+        before,
+        after: { ceiling_amount: ceilingAmount, coverage_percent: data.coverage_percent, frequency_months: data.frequency_months, is_active: data.is_active, pharmacy_config: pharmacyConfig, equestrian: selectedServiceType.code === "EQUESTRIAN" ? { emergency_ceiling: equestrianEmergencyCeiling, inpatient_surgery_ceiling: equestrianInpatientSurgeryCeiling } : undefined },
+      }, { companyId: data.company_id, tx });
       return savedPolicy;
     });
 
@@ -322,9 +331,11 @@ export async function deleteServicePolicy(id: string) {
   }
 
   try {
-    await prisma.servicePolicy.delete({
-      where: { id }
+    const deleted = await prisma.servicePolicy.delete({
+      where: { id },
+      include: { service_type: { select: { code: true } } },
     });
+    await recordAudit(session, "DELETE_SERVICE_POLICY", { policy_id: id, service_type: deleted.service_type.code, ceiling_amount: deleted.ceiling_amount, coverage_percent: deleted.coverage_percent }, { companyId: deleted.company_id });
 
     revalidatePath("/admin/service-policies");
     return { success: true };

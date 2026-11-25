@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireActiveFacilitySession, hasPermission } from "@/lib/session-guard";
 import { clearAllCaches } from "@/lib/insurance/company-matcher";
 import { getCurrentInitialBalance } from "@/lib/initial-balance";
+import { recordAudit } from "@/lib/audit";
 
 export async function createCompany(data: {
   name: string;
@@ -65,6 +66,7 @@ export async function createCompany(data: {
         },
       },
     });
+    await recordAudit(session, "CREATE_COMPANY", { company_id: company.id, name: company.name, code: company.code, card_pattern: company.card_pattern ?? null }, { companyId: company.id });
     revalidatePath("/admin/companies");
     clearAllCaches(); // TPA-04: إعادة تحميل كاش الشركات فوراً
     return { success: true, company };
@@ -112,7 +114,7 @@ export async function updateCompany(id: string, data: {
   try {
     const oldCompany = await prisma.insuranceCompany.findUnique({
       where: { id },
-      select: { general_ceiling: true }
+      select: { general_ceiling: true, name: true, code: true, card_pattern: true, is_active: true, dental_ceiling: true, dental_coverage: true, general_coverage: true, medicine_ceiling: true, medicine_coverage: true, dental_settings: true }
     });
 
     const dentalType = await prisma.serviceType.findUnique({ where: { code: "DENTAL" } });
@@ -179,6 +181,17 @@ export async function updateCompany(id: string, data: {
       `;
     }
 
+    // ما تغيّر فقط (القيمة قبل وبعد)، لا الطلب كاملًا.
+    const changes: Record<string, { before: unknown; after: unknown }> = {};
+    if (oldCompany) {
+      const after: Record<string, unknown> = { ...data, ...(normalizedCode ? { code: normalizedCode } : {}) };
+      for (const [key, value] of Object.entries(after)) {
+        if (value === undefined || key === "logo") continue;
+        const before = (oldCompany as Record<string, unknown>)[key];
+        if (JSON.stringify(before ?? null) !== JSON.stringify(value ?? null) && String(before ?? "") !== String(value ?? "")) changes[key] = { before: before ?? null, after: value };
+      }
+    }
+    await recordAudit(session, "UPDATE_COMPANY", { company_id: id, name: oldCompany?.name ?? null, changes, general_ceiling_applied_to_beneficiaries: "general_ceiling" in changes }, { companyId: id });
     revalidatePath("/admin/companies");
     revalidatePath("/beneficiaries");
     clearAllCaches(); // TPA-04: إعادة تحميل كاش الشركات فوراً
@@ -218,10 +231,11 @@ export async function softDeleteCompany(id: string) {
     });
 
     // 3. حذف جميع المستفيدين النشطين التابعين للشركة (Soft Delete)
-    await prisma.beneficiary.updateMany({
+    const removed = await prisma.beneficiary.updateMany({
       where: { company_id: id, deleted_at: null },
       data: { deleted_at: new Date() }
     });
+    await recordAudit(session, "DELETE_COMPANY", { company_id: id, beneficiaries_soft_deleted: removed.count }, { companyId: id });
 
     revalidatePath("/admin/companies");
     clearAllCaches(); // TPA-04: إعادة تحميل كاش الشركات فوراً
@@ -269,6 +283,7 @@ export async function purgeUnusedBeneficiaries(companyId: string) {
       })
     ]);
 
+    await recordAudit(session, "PURGE_UNUSED_BENEFICIARIES", { company_id: companyId, permanently_deleted: ids.length, beneficiary_ids: ids }, { companyId });
     revalidatePath("/admin/companies");
     return { success: true, count: ids.length };
   } catch (error) {
