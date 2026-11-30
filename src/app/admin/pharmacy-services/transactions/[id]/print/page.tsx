@@ -53,7 +53,7 @@ export default async function PharmacyInvoicePrintPage({ params }: { params: Pro
 
   const cancelled = dispense.status === "CANCELLED" || dispense.transaction.is_cancelled;
   // PDF متعدد الصفحات: كل صفحة تُعرض صورةً داخل الفاتورة، فتُطبع الفاتورة ومرفقاتها ملفًا واحدًا.
-  const attachments = await Promise.all([...dispense.attachments, ...(dispense.prescription?.attachments ?? [])].map(async (attachment) => {
+  const attachments = await Promise.all([...dispense.attachments, ...(dispense.prescription?.attachments ?? []).filter((item) => !dispense.attachments.some((own) => own.kind === item.kind))].map(async (attachment) => {
     if (attachment.mime_type !== "application/pdf") return { ...attachment, pages: [0] };
     const absolutePath = path.resolve(/* turbopackIgnore: true */ process.cwd(), attachment.storage_path);
     const count = absolutePath.startsWith(STORAGE_ROOT + path.sep) ? await readFile(absolutePath).then(pdfPageCount).catch(() => 0) : 0;

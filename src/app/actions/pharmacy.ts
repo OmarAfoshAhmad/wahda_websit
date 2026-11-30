@@ -181,7 +181,7 @@ export async function getPharmacyBeneficiaryWorkspace(companyId: string, benefic
         owned_by_current_facility: dispense.facility_id === session.id,
         status: dispense.status === "CANCELLED" || dispense.transaction.is_cancelled ? "CANCELLED" : "COMPLETED",
         // الروتيني والكيميائي يرفقان على الوصفة، والمزمن على الصرف نفسه.
-        attachments: [...dispense.attachments, ...(dispense.prescription?.attachments ?? [])],
+        attachments: [...dispense.attachments, ...(dispense.prescription?.attachments ?? []).filter((item) => !dispense.attachments.some((own) => own.kind === item.kind))],
         prescription: dispense.prescription ? { prescription_number: dispense.prescription.prescription_number, total_item_count: dispense.prescription.total_item_count } : null,
         items: dispense.items.map((item) => ({ sequence: item.sequence, price: showPrices ? Number(item.price) : null, drug_name: item.drug?.name ?? null })),
         };
