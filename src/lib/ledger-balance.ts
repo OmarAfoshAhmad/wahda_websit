@@ -17,6 +17,7 @@ export async function getLedgerRemainingByBeneficiaryIds(beneficiaryIds: string[
     WHERE beneficiary_id IN (${Prisma.join(uniqueIds)})
       AND is_cancelled = false
       AND type NOT IN ('CANCELLATION', 'DENTAL')
+      AND policy_period_id IN (SELECT id FROM "PolicyPeriod" WHERE status = 'ACTIVE')
     GROUP BY beneficiary_id
   `;
 
@@ -51,6 +52,7 @@ export async function getLedgerRemainingByBeneficiaryId(beneficiaryId: string, t
     WHERE beneficiary_id = ${beneficiaryId}
       AND is_cancelled = false
       AND type NOT IN ('CANCELLATION', 'DENTAL')
+      AND policy_period_id IN (SELECT id FROM "PolicyPeriod" WHERE status = 'ACTIVE')
   `;
 
   const spentAmount = spentResult.length > 0 ? Number(spentResult[0].spent ?? 0) : 0;

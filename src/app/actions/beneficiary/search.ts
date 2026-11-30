@@ -222,6 +222,7 @@ export async function getBeneficiaryFamilyImportInsights(beneficiaryId: string) 
         COALESCE(SUM(CASE WHEN t.is_cancelled = false AND t.type NOT IN ('CANCELLATION', 'DENTAL') THEN COALESCE(t.actual_company_share, t.amount) ELSE 0 END), 0)::float8 AS consumed_total
       FROM "Beneficiary" b
       LEFT JOIN "Transaction" t ON t.beneficiary_id = b.id
+        AND t.policy_period_id IN (SELECT id FROM "PolicyPeriod" WHERE status = 'ACTIVE')
       WHERE b.deleted_at IS NULL
         AND b.company_id IS NOT DISTINCT FROM ${beneficiary.company_id}
         AND b.card_number LIKE ${familyBaseCard + "%"}

@@ -38,6 +38,7 @@ export async function GET(request: Request) {
       transactions: {
         where: {
           is_cancelled: false,
+          policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
           type: { not: "CANCELLATION" },
         },
         select: {

@@ -467,6 +467,7 @@ export async function bulkRenewBalance(formData: FormData) {
         where: {
           beneficiary_id: { in: beneficiaryIds },
           is_cancelled: false,
+          policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
           type: { not: "CANCELLATION" },
         },
         _sum: { amount: true },

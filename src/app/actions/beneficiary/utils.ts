@@ -179,6 +179,7 @@ export async function recalculateBeneficiaryRemainingFromTransactions(
     where: {
       beneficiary_id: beneficiaryId,
       is_cancelled: false,
+      policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
       type: { not: "CANCELLATION" },
     },
     _sum: { amount: true },

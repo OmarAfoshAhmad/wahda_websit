@@ -256,6 +256,7 @@ export async function recalcBalancesAction(actor?: BackgroundActor, companyId?: 
       where: {
         beneficiary_id: { in: beneficiaries.map((b) => b.id) },
         is_cancelled: false,
+        policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
         type: { notIn: [...BASE_BALANCE_EXCLUDED_TRANSACTION_TYPES] },
       },
       select: { beneficiary_id: true, amount: true, actual_company_share: true },

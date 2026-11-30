@@ -45,6 +45,7 @@ export async function calculateBeneficiaryBalance(
     where: {
       beneficiary_id: beneficiaryId,
       is_cancelled: false,
+      policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
       type: { notIn: [...BASE_BALANCE_EXCLUDED_TRANSACTION_TYPES] },
     },
     select: { amount: true, actual_company_share: true },

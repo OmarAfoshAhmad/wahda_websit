@@ -248,6 +248,7 @@ export async function runParentCardPatternFixAction(request: {
               where: {
                 beneficiary_id: keepId,
                 is_cancelled: false,
+                policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
                 type: { not: "CANCELLATION" },
               },
               _sum: { amount: true },

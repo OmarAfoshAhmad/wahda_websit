@@ -15,7 +15,11 @@ export const BASE_BALANCE_EXCLUDED_TRANSACTION_TYPES = [
 export const BASE_BALANCE_ELIGIBLE_SQL = Prisma.sql`
   t.is_cancelled = false
   AND t.type NOT IN ('CANCELLATION', 'DENTAL', 'OPTICS', 'PHYSIOTHERAPY', 'EQUESTRIAN', 'PHARMACY')
+  AND t.policy_period_id IN (SELECT id FROM "PolicyPeriod" WHERE status = 'ACTIVE')
 `;
+
+/** الرصيد الأساسي يُحسب من حركات الوثيقة النشطة فقط؛ حركات الوثائق المؤرشفة تبقى للأرشيف. */
+export const ACTIVE_PERIOD_TRANSACTION_WHERE = { policy_period: { status: "ACTIVE" as const } };
 
 export const BASE_BALANCE_AMOUNT_SQL = Prisma.sql`COALESCE(t.actual_company_share, t.amount)`;
 

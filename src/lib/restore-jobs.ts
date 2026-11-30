@@ -987,6 +987,7 @@ async function recalcBalancesAfterRestore() {
     where: {
       beneficiary_id: { in: beneficiaries.map((b) => b.id) },
       is_cancelled: false,
+      policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
       type: { not: "CANCELLATION" },
     },
     _sum: { amount: true },

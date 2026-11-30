@@ -110,6 +110,7 @@ export async function GET(
       where: {
         beneficiary_id: { in: familyMemberIds },
         is_cancelled: false,
+        policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
         type: { not: "CANCELLATION" },
       },
     })
