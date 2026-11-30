@@ -214,7 +214,11 @@ model Transaction {
   corrections              Transaction[]     @relation("TransactionCorrection")
   service_type             ServiceType?      @relation(fields: [service_type_id], references: [id])
   pharmacy_dispense        PharmacyDispense?
+  /// الوثيقة (فترة التأمين) التي تتبعها الحركة؛ تُعيَّن تلقائيًا في القاعدة للوثيقة النشطة.
+  policy_period_id         String?
+  policy_period            PolicyPeriod?     @relation(fields: [policy_period_id], references: [id])
 
+  @@index([policy_period_id, beneficiary_id])
   @@index([beneficiary_id])
   @@index([facility_id])
   @@index([company_id])
@@ -224,6 +228,53 @@ model Transaction {
   @@index([company_id, beneficiary_id, type, is_cancelled, service_category, created_at], map: "idx_tx_equestrian_balance_history")
   @@index([service_category, created_at])
   @@index([service_type_id])
+}
+
+/// الوثيقة: فترة تأمين واحدة لكل الشركات بتاريخ سريان يحدده المسؤول. نشطة واحدة فقط، والسابقة أرشيف للقراءة.
+model PolicyPeriod {
+  id           String              @id @default(cuid())
+  name         String
+  starts_on    DateTime            @db.Date
+  ends_on      DateTime            @db.Date
+  status       PolicyPeriodStatus  @default(ACTIVE)
+  /// آخر يوم تُقبل فيه حركات متأخرة على هذه الوثيقة بعد أرشفتها.
+  late_until   DateTime?           @db.Date
+  opened_by    String?
+  archived_at  DateTime?
+  archived_by  String?
+  notes        String?
+  created_at   DateTime            @default(now())
+  transactions Transaction[]
+  snapshots    BeneficiaryPeriodSnapshot[]
+
+  @@index([status])
+}
+
+enum PolicyPeriodStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+/// لقطة المستفيد عند أرشفة الوثيقة: رصيده وحالته كما كانت، تبقى ثابتة للبحث والكشوفات.
+model BeneficiaryPeriodSnapshot {
+  id                String       @id @default(cuid())
+  policy_period_id  String
+  beneficiary_id    String
+  company_id        String?
+  card_number       String
+  name              String
+  status            String
+  total_balance     Decimal      @db.Decimal(12, 2)
+  remaining_balance Decimal      @db.Decimal(12, 2)
+  spent             Decimal      @db.Decimal(12, 2)
+  /// استهلاك الخدمات المعزولة (أسنان/بصريات/علاج طبيعي/فروسية/صيدلية) وسقوفها الخاصة وقتها.
+  service_usage     Json?
+  created_at        DateTime     @default(now())
+  policy_period     PolicyPeriod @relation(fields: [policy_period_id], references: [id], onDelete: Cascade)
+
+  @@unique([policy_period_id, beneficiary_id])
+  @@index([policy_period_id, card_number])
+  @@index([policy_period_id, company_id])
 }
 
 model AuditLog {
