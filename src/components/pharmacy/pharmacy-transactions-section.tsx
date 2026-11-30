@@ -167,7 +167,8 @@ export async function PharmacyTransactionsSection({ session, params, basePath, h
             cancelled,
             cancellationReason: row.cancellation_reason ?? (row.transaction.is_cancelled && row.status !== "CANCELLED" ? "أُلغيت الحركة المالية من شاشة الحركات" : null),
             prescriptionNumber: row.prescription?.prescription_number ?? null,
-            attachments: [...row.attachments, ...(row.prescription?.attachments ?? [])],
+            // مرفق الصرف نفسه (المستبدل عند التعديل) يتقدم على مرفق الوصفة من نفس النوع.
+            attachments: [...row.attachments, ...(row.prescription?.attachments ?? []).filter((item) => !row.attachments.some((own) => own.kind === item.kind))],
             items: row.items.map((item) => ({ sequence: item.sequence, label: item.drug?.name ?? `البند ${item.sequence}`, price: Number(item.price), company: Number(item.company_share), patient: Number(item.patient_share) })),
             // الصيدلية تحذف صرفها في يومه فقط؛ بعده يُحذف من الإدارة (حتى لا تُحذف حركات قديمة دون رقابة).
             canCancel: !cancelled && hasPermission(session, "pharmacy_services") && (canCancelAny || ownSameDay),

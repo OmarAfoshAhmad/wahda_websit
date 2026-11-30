@@ -890,6 +890,49 @@ export async function editPharmacyDispense(dispenseId: string, prices: Array<{ s
   }
 }
 
+/**
+ * استبدال صورة البطاقة التأمينية أو الوصفة لصرف قائم (بنفس صلاحية تعديل الصرف).
+ * المرفق الجديد يُربط بالصرف نفسه؛ مرفقات الوصفة الأصلية لا تُحذف لأنها قد تخص صرفًا آخر.
+ */
+export async function replacePharmacyDispenseAttachment(formData: FormData) {
+  const dispenseId = String(formData.get("dispenseId") ?? "");
+  const kind = String(formData.get("kind") ?? "") as PharmacyAttachmentKind;
+  const file = formData.get("file");
+  if (!dispenseId || !(file instanceof File) || file.size === 0) return { error: "اختر الملف" };
+  if (!ATTACHMENT_KINDS.includes(kind)) return { error: "نوع المرفق غير صالح" };
+  const dispense = await prisma.pharmacyDispense.findUnique({
+    where: { id: dispenseId },
+    select: { id: true, company_id: true, facility_id: true, created_at: true, status: true, transaction: { select: { is_cancelled: true } } },
+  });
+  if (!dispense) return { error: "الصرف غير موجود" };
+  const access = await requirePharmacySession(dispense.company_id, "write");
+  if ("error" in access) return { error: access.error };
+  const { session } = access;
+  const today = getTripoliDayWindow(new Date());
+  const ownSameDay = dispense.facility_id === session.id && dispense.created_at >= today.start && dispense.created_at < today.end;
+  if (!hasPermission(session, "cancel_transactions") && !ownSameDay) return { error: "تعديل الصرف بعد يومه يتطلب صلاحية إلغاء الحركات" };
+  if (dispense.status === "CANCELLED" || dispense.transaction.is_cancelled) return { error: "لا يمكن تعديل صرف محذوف" };
+
+  const stored = await storeAttachmentFile(file, kind);
+  if ("error" in stored) return { error: stored.error };
+  try {
+    const replaced = await prisma.$transaction(async (tx) => {
+      const previous = await tx.pharmacyDispenseAttachment.findMany({ where: { dispense_id: dispense.id, kind }, select: { id: true, storage_path: true } });
+      await tx.pharmacyDispenseAttachment.deleteMany({ where: { id: { in: previous.map((item) => item.id) } } });
+      await tx.pharmacyDispenseAttachment.create({
+        data: { dispense_id: dispense.id, kind, uploaded_by_id: session.id, file_name: stored.fileName, mime_type: stored.mime, file_size: stored.size, storage_path: stored.storagePath },
+      });
+      await recordAudit(session, "PHARMACY_DISPENSE_ATTACHMENT", { dispense_id: dispense.id, kind, file_name: stored.fileName, replaced: previous.length }, { tx });
+      return previous;
+    });
+    await Promise.all(replaced.map((item) => unlink(path.join(/* turbopackIgnore: true */ process.cwd(), item.storage_path)).catch(() => undefined)));
+  } catch (error) {
+    await unlink(stored.absolutePath).catch(() => undefined);
+    return toErrorResult(error);
+  }
+  return { success: true };
+}
+
 export async function cancelPharmacyDispense(dispenseId: string, reason: string) {
   const dispense = await prisma.pharmacyDispense.findUnique({
     where: { id: dispenseId },

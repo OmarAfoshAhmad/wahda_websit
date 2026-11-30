@@ -4,7 +4,7 @@ import { Fragment, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronLeft, ChevronRight, CreditCard, Download, FileText, History, Pencil, Printer, RotateCcw, Trash2 } from "lucide-react";
-import { cancelPharmacyDispenses, deletePharmacyDispensesPermanently, editPharmacyDispense, restorePharmacyDispenses } from "@/app/actions/pharmacy";
+import { cancelPharmacyDispenses, deletePharmacyDispensesPermanently, editPharmacyDispense, replacePharmacyDispenseAttachment, restorePharmacyDispenses } from "@/app/actions/pharmacy";
 import { ConfirmationModal } from "@/components/confirmation-modal";
 import { formatDateTripoli } from "@/lib/datetime";
 
@@ -158,7 +158,7 @@ export function DispenseTable({ rows, deletedView, canRestore, canDeletePermanen
                     <td className={TD}>
                       <div className="flex items-center justify-center gap-1.5">
                         <a href={`/admin/pharmacy-services/transactions/${row.id}/print`} target="_blank" rel="noopener noreferrer" title="طباعة الفاتورة مع المرفقات" className={`${ICON} border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300`}><Printer className="h-4 w-4" /></a>
-                        {!deletedView && row.canCancel && <button type="button" title="تعديل الأسعار (المرفقات تبقى كما هي)" onClick={() => setEditing(row)} className={`${ICON} border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:border-sky-900/50 dark:bg-sky-950/20 dark:text-sky-400`}><Pencil className="h-4 w-4" /></button>}
+                        {!deletedView && row.canCancel && <button type="button" title="تعديل الأسعار أو صورة البطاقة/الوصفة" onClick={() => setEditing(row)} className={`${ICON} border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:border-sky-900/50 dark:bg-sky-950/20 dark:text-sky-400`}><Pencil className="h-4 w-4" /></button>}
                         {!deletedView && row.canCancel && <button type="button" title="حذف (يمكن استعادته)" onClick={() => ask("delete", [row.id])} className={`${ICON} border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-400`}><Trash2 className="h-4 w-4" /></button>}
                         {deletedView && canRestore && (
                           <button type="button" title={row.fromPrescription ? "صرف وصفة: يُصرف من جديد من نافذة الصرف" : "استعادة الحركة"} disabled={row.fromPrescription} onClick={() => ask("restore", [row.id])} className={`${ICON} border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/20 dark:text-emerald-400`}><RotateCcw className="h-4 w-4" /></button>
@@ -247,6 +247,7 @@ function EditDispenseModal({ row, onClose, onSaved }: { row: DispenseRowData; on
   const [preview, setPreview] = useState<EditPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, startBusy] = useTransition();
+  const [files, setFiles] = useState<{ INSURANCE_CARD?: File; PRESCRIPTION?: File }>({});
   const lines = () => row.items.map((item) => ({ sequence: item.sequence, price: Number(prices[item.sequence]) }));
 
   const call = (save: boolean) => startBusy(async () => {
@@ -255,7 +256,20 @@ function EditDispenseModal({ row, onClose, onSaved }: { row: DispenseRowData; on
     if ("error" in result && result.error) { setError(result.error); return; }
     if (!("after" in result) || !result.after) return;
     setPreview(result as EditPreview);
-    if (save) onSaved(`عُدّل صرف ${row.beneficiary}: الإجمالي ${money(result.after.gross)}، على الشركة ${money(result.after.company)}، على المستفيد ${money(result.after.patient)}`);
+    if (!save) return;
+    const replaced: string[] = [];
+    for (const kind of ["INSURANCE_CARD", "PRESCRIPTION"] as const) {
+      const file = files[kind];
+      if (!file) continue;
+      const formData = new FormData();
+      formData.set("dispenseId", row.id);
+      formData.set("kind", kind);
+      formData.set("file", file);
+      const uploaded = await replacePharmacyDispenseAttachment(formData);
+      if ("error" in uploaded && uploaded.error) { setError(`حُفظت الأسعار، لكن تعذر رفع ${kind === "INSURANCE_CARD" ? "البطاقة" : "الوصفة"}: ${uploaded.error}`); return; }
+      replaced.push(kind === "INSURANCE_CARD" ? "البطاقة" : "الوصفة");
+    }
+    onSaved((replaced.length ? `استُبدلت صورة ${replaced.join(" و")}. ` : "") + `عُدّل صرف ${row.beneficiary}: الإجمالي ${money(result.after.gross)}، على الشركة ${money(result.after.company)}، على المستفيد ${money(result.after.patient)}`);
   });
 
   // المعاينة الأولى فورًا لتظهر السياسة الحالية حتى بدون تغيير الأسعار.
@@ -267,7 +281,7 @@ function EditDispenseModal({ row, onClose, onSaved }: { row: DispenseRowData; on
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="تعديل الصرف">
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900">
         <h3 className="text-lg font-black">تعديل صرف — {row.beneficiary}</h3>
-        <p className="mt-1 text-xs text-slate-500">المرفقات تبقى كما هي. التوزيع يُحسب بسياسة الشركة الحالية{preview ? ` (تغطية ${preview.coveragePercent}%)` : ""}.</p>
+        <p className="mt-1 text-xs text-slate-500">التوزيع يُحسب بسياسة الشركة الحالية{preview ? ` (تغطية ${preview.coveragePercent}%)` : ""}.</p>
         <table className="mt-4 w-full text-sm">
           <thead className="text-xs text-slate-500"><tr><th className="py-1 text-start">البند</th><th className="py-1 text-start">السعر</th><th className="py-1 text-end">على الشركة</th><th className="py-1 text-end">على المستفيد</th></tr></thead>
           <tbody>
@@ -295,6 +309,22 @@ function EditDispenseModal({ row, onClose, onSaved }: { row: DispenseRowData; on
             ))}
           </div>
         )}
+        <div className="mt-4 grid gap-2 sm:grid-cols-2">
+          {(["INSURANCE_CARD", "PRESCRIPTION"] as const).map((kind) => {
+            const label = kind === "INSURANCE_CARD" ? "صورة البطاقة التأمينية" : "صورة الوصفة";
+            const current = row.attachments.find((item) => item.kind === kind);
+            return (
+              <div key={kind} className="rounded-lg border border-dashed border-slate-300 p-3 text-xs dark:border-slate-700">
+                <p className="flex items-center gap-1 font-bold">{kind === "INSURANCE_CARD" ? <CreditCard className="h-3.5 w-3.5" /> : <FileText className="h-3.5 w-3.5" />} {label}</p>
+                {current ? <a href={`/api/pharmacy/attachments/${current.id}`} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-teal-700 hover:underline">عرض الحالية</a> : <p className="mt-1 text-slate-400">لا توجد</p>}
+                <label className="mt-2 block cursor-pointer rounded-md bg-slate-100 px-2 py-1.5 text-center font-bold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200">
+                  {files[kind] ? `سيُستبدل بـ: ${files[kind]!.name}` : current ? "استبدال" : "رفع"}
+                  <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(event) => { const picked = event.target.files?.[0]; setFiles((prev) => ({ ...prev, [kind]: picked })); }} />
+                </label>
+              </div>
+            );
+          })}
+        </div>
         {error && <p className="mt-3 rounded-md bg-red-50 p-2 text-sm font-bold text-red-700">{error}</p>}
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" onClick={onClose} className="h-10 rounded-lg border border-slate-200 px-4 text-sm font-bold dark:border-slate-700">إلغاء</button>
