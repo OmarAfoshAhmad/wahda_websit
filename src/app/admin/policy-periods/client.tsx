@@ -7,7 +7,7 @@ import { Button, Card, Input } from "@/components/ui";
 import { openNewPolicyPeriod, previewNewPolicyPeriod, revertPolicyPeriodOpening, updateActivePolicyPeriod } from "@/app/actions/policy-periods";
 import { formatDateTripoli } from "@/lib/datetime";
 
-type Period = { id: string; companyId: string | null; companyName: string; name: string; startsOn: string; endsOn: string; status: "ACTIVE" | "ARCHIVED"; archivedAt: string | null; archivedBy: string | null; transactions: number; snapshots: number };
+type Period = { id: string; companyId: string | null; companyName: string; name: string; startsOn: string; endsOn: string; status: "ACTIVE" | "ARCHIVED"; archivedAt: string | null; archivedBy: string | null; transactions: number; snapshots: number; postOpenTransactions: number };
 type Preview = Extract<Awaited<ReturnType<typeof previewNewPolicyPeriod>>, { active: unknown }>;
 
 const money = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -28,7 +28,7 @@ export function PolicyPeriodsClient({ periods }: { periods: Period[] }) {
   const [next, setNext] = useState(EMPTY_NEXT);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [revertName, setRevertName] = useState("");
-  const canRevert = Boolean(active && active.transactions === 0 && companyPeriods.some((period) => period.status === "ARCHIVED"));
+  const canRevert = Boolean(active && active.postOpenTransactions === 0 && companyPeriods.some((period) => period.status === "ARCHIVED"));
 
   const choose = (id: string) => {
     setCompanyId(id);
@@ -120,7 +120,8 @@ export function PolicyPeriodsClient({ periods }: { periods: Period[] }) {
               <div className="space-y-3">
                 {preview.warnings.map((warning) => <p key={warning} className="flex items-start gap-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {warning}</p>)}
                 <ul className="space-y-1 text-sm">
-                  <li>تُؤرشف <strong>{preview.active.name}</strong> ({preview.active.transactions.toLocaleString("en")} حركة).</li>
+                  <li>تُؤرشف <strong>{preview.active.name}</strong> ({(preview.active.transactions - preview.moved.transactions).toLocaleString("en")} حركة).</li>
+                  {preview.moved.transactions > 0 && <li>تنتقل <strong>{preview.moved.transactions.toLocaleString("en")}</strong> حركة تاريخها من بداية الوثيقة الجديدة فصاعدًا إليها، ويُخصم مصروفها (<strong>{money(preview.moved.spent)} د.ل</strong>) من الرصيد الجديد.</li>}
                   <li>يُجدَّد رصيد <strong>{preview.beneficiaries.toLocaleString("en")}</strong> مستفيد إلى <strong>{money(preview.newBalance)} د.ل</strong> لكل فرد{preview.suspended ? ` (${preview.suspended.toLocaleString("en")} موقوف يبقون موقوفين)` : ""}.</li>
                   <li>المصروف الأساسي في الوثيقة الحالية: <strong>{money(preview.spent)} د.ل</strong> (يبقى في الأرشيف).</li>
                 </ul>

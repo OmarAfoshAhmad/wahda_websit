@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
+import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getSessionWithFreshPermissions } from "@/lib/session-guard";
 import { getCurrentInitialBalance } from "@/lib/initial-balance";
@@ -14,6 +15,9 @@ import { recordAudit } from "@/lib/audit";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const iso = (date: Date) => date.toISOString().slice(0, 10);
+
+/** حركة تاريخها (بتوقيت طرابلس) من بداية الوثيقة الجديدة فصاعدًا: تُنقل للوثيقة الجديدة وتُخصم من رصيدها. */
+const fromDateSql = (startsOn: string) => Prisma.sql`((t.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Africa/Tripoli')::date >= ${startsOn}::date`;
 
 async function requireProgrammer() {
   const session = await getSessionWithFreshPermissions();
@@ -35,6 +39,13 @@ export async function listPolicyPeriods() {
     orderBy: [{ company: { name: "asc" } }, { starts_on: "desc" }],
     include: { company: { select: { id: true, name: true } }, _count: { select: { transactions: true, snapshots: true } } },
   });
+  const activeIds = periods.filter((period) => period.status === "ACTIVE").map((period) => period.id);
+  const postOpen = activeIds.length ? await prisma.$queryRaw<Array<{ id: string; n: number }>>`
+    SELECT p.id, COUNT(t.id)::int AS n FROM "PolicyPeriod" p
+    LEFT JOIN "Transaction" t ON t.policy_period_id = p.id AND t.created_at > p.created_at
+    WHERE p.id IN (${Prisma.join(activeIds)}) GROUP BY p.id
+  ` : [];
+  const postOpenOf = new Map(postOpen.map((row) => [row.id, row.n]));
   return {
     periods: periods.map((period) => ({
       id: period.id,
@@ -48,6 +59,7 @@ export async function listPolicyPeriods() {
       archivedBy: period.archived_by,
       transactions: period._count.transactions,
       snapshots: period._count.snapshots,
+      postOpenTransactions: postOpenOf.get(period.id) ?? 0,
     })),
   };
 }
@@ -85,6 +97,10 @@ export async function previewNewPolicyPeriod(input: { companyId: string; startsO
   const active = await activePeriodOf(input.companyId);
   if (!active) return { error: "لا توجد وثيقة نشطة لهذه الجهة" };
   const initialBalance = await getCurrentInitialBalance();
+  const [late] = await prisma.$queryRaw<Array<{ count: number; spent: number }>>`
+    SELECT COUNT(*)::int AS count, ${BASE_BALANCE_SPENT_SUM_SQL}::float8 AS spent
+    FROM "Transaction" t WHERE t.policy_period_id = ${active.id} AND ${fromDateSql(input.startsOn)}
+  `;
   const [row] = await prisma.$queryRaw<Array<{ beneficiaries: number; suspended: number; spent: number; new_balance: number; transactions: number }>>`
     SELECT COUNT(*)::int AS beneficiaries,
            COUNT(*) FILTER (WHERE b.status = 'SUSPENDED')::int AS suspended,
@@ -103,6 +119,7 @@ export async function previewNewPolicyPeriod(input: { companyId: string; startsO
   return {
     company: active.company?.name ?? "",
     active: { id: active.id, name: active.name, transactions: row.transactions },
+    moved: { transactions: late.count, spent: late.spent },
     initialBalance,
     beneficiaries: row.beneficiaries,
     suspended: row.suspended,
@@ -136,17 +153,21 @@ export async function openNewPolicyPeriod(input: { companyId: string; name: stri
       const snapshots = await tx.$executeRaw`
         INSERT INTO "BeneficiaryPeriodSnapshot" (id, policy_period_id, beneficiary_id, company_id, card_number, name, status, completed_via, total_balance, remaining_balance, spent, service_usage)
         SELECT 'snp_' || replace(gen_random_uuid()::text, '-', ''), ${active.id}, b.id, b.company_id, b.card_number, b.name, b.status::text, b.completed_via::text,
-               b.total_balance, b.remaining_balance, COALESCE(s.spent, 0), u.usage
+               b.total_balance, b.remaining_balance + COALESCE(l.spent, 0), COALESCE(s.spent, 0), u.usage
         FROM "Beneficiary" b
         LEFT JOIN LATERAL (
           SELECT ${BASE_BALANCE_SPENT_SUM_SQL} AS spent FROM "Transaction" t
-          WHERE t.beneficiary_id = b.id AND t.policy_period_id = ${active.id}
+          WHERE t.beneficiary_id = b.id AND t.policy_period_id = ${active.id} AND NOT (${fromDateSql(input.startsOn)})
         ) s ON true
+        LEFT JOIN LATERAL (
+          SELECT ${BASE_BALANCE_SPENT_SUM_SQL} AS spent FROM "Transaction" t
+          WHERE t.beneficiary_id = b.id AND t.policy_period_id = ${active.id} AND ${fromDateSql(input.startsOn)}
+        ) l ON true
         LEFT JOIN LATERAL (
           SELECT jsonb_object_agg(x.type, x.total) AS usage FROM (
             SELECT t.type::text AS type, SUM(COALESCE(t.actual_company_share, t.amount))::float8 AS total
             FROM "Transaction" t
-            WHERE t.beneficiary_id = b.id AND t.policy_period_id = ${active.id} AND t.is_cancelled = false
+            WHERE t.beneficiary_id = b.id AND t.policy_period_id = ${active.id} AND t.is_cancelled = false AND NOT (${fromDateSql(input.startsOn)})
               AND t.type IN ('DENTAL', 'OPTICS', 'PHYSIOTHERAPY', 'EQUESTRIAN', 'PHARMACY')
             GROUP BY t.type
           ) x
@@ -167,12 +188,31 @@ export async function openNewPolicyPeriod(input: { companyId: string; name: stri
         WHERE c.id = b.company_id AND b.company_id = ${companyId} AND b.deleted_at IS NULL
       `;
 
+      // حركات من تاريخ بداية الوثيقة الجديدة فصاعدًا تنتقل إليها وتُخصم من الرصيد الجديد.
+      const moved = await tx.$executeRaw`
+        UPDATE "Transaction" t SET policy_period_id = ${created.id}
+        WHERE t.policy_period_id = ${active.id} AND ${fromDateSql(input.startsOn)}
+      `;
+      if (moved > 0) {
+        await tx.$executeRaw`
+          UPDATE "Beneficiary" b
+          SET remaining_balance = GREATEST(b.total_balance - x.spent, 0),
+              status = CASE WHEN b.status = 'SUSPENDED' THEN 'SUSPENDED'::"BeneficiaryStatus"
+                            WHEN b.total_balance - x.spent <= 0 THEN 'FINISHED'::"BeneficiaryStatus" ELSE 'ACTIVE'::"BeneficiaryStatus" END
+          FROM (
+            SELECT t.beneficiary_id, ${BASE_BALANCE_SPENT_SUM_SQL} AS spent FROM "Transaction" t
+            WHERE t.policy_period_id = ${created.id} GROUP BY t.beneficiary_id
+          ) x
+          WHERE x.beneficiary_id = b.id AND b.company_id = ${companyId}
+        `;
+      }
+
       await recordAudit(session, "OPEN_POLICY_PERIOD", {
         archived_period: { id: active.id, name: active.name },
         new_period: { id: created.id, name, starts_on: input.startsOn, ends_on: input.endsOn },
-        snapshots, renewed_beneficiaries: renewed, initial_balance: initialBalance,
+        snapshots, renewed_beneficiaries: renewed, initial_balance: initialBalance, moved_transactions: moved,
       }, { companyId, tx });
-      return { snapshots, renewed, periodId: created.id };
+      return { snapshots, renewed, moved, periodId: created.id };
     }, { timeout: 600_000, maxWait: 30_000 });
 
     revalidatePath("/admin/policy-periods");
@@ -197,7 +237,8 @@ export async function revertPolicyPeriodOpening(companyId: string, confirmName: 
       const [active] = await tx.$queryRaw<Array<{ id: string; name: string }>>`SELECT id, name FROM "PolicyPeriod" WHERE status = 'ACTIVE' AND company_id = ${companyId} FOR UPDATE`;
       if (!active) throw new Error("NO_ACTIVE");
       if (confirmName.trim() !== active.name) throw new Error("CONFIRM");
-      const used = await tx.transaction.count({ where: { policy_period_id: active.id } });
+      const opened = await tx.policyPeriod.findUniqueOrThrow({ where: { id: active.id }, select: { created_at: true } });
+      const used = await tx.transaction.count({ where: { policy_period_id: active.id, created_at: { gt: opened.created_at } } });
       if (used > 0) throw new Error(`USED:${used}`);
       const previous = await tx.policyPeriod.findFirst({ where: { status: "ARCHIVED", company_id: companyId }, orderBy: { archived_at: "desc" } });
       if (!previous) throw new Error("NO_PREVIOUS");
@@ -210,6 +251,7 @@ export async function revertPolicyPeriodOpening(companyId: string, confirmName: 
         FROM "BeneficiaryPeriodSnapshot" s
         WHERE s.policy_period_id = ${previous.id} AND s.beneficiary_id = b.id
       `;
+      await tx.transaction.updateMany({ where: { policy_period_id: active.id }, data: { policy_period_id: previous.id } });
       await tx.beneficiaryPeriodSnapshot.deleteMany({ where: { policy_period_id: previous.id } });
       await tx.policyPeriod.delete({ where: { id: active.id } });
       await tx.policyPeriod.update({ where: { id: previous.id }, data: { status: "ACTIVE", archived_at: null, archived_by: null } });
