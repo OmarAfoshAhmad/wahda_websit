@@ -137,8 +137,8 @@ export async function openNewPolicyPeriod(input: { name: string; startsOn: strin
       await tx.$executeRaw`SELECT set_config('waad.skip_row_audit', '1', true)`;
 
       const snapshots = await tx.$executeRaw`
-        INSERT INTO "BeneficiaryPeriodSnapshot" (id, policy_period_id, beneficiary_id, company_id, card_number, name, status, total_balance, remaining_balance, spent, service_usage)
-        SELECT 'snp_' || replace(gen_random_uuid()::text, '-', ''), ${active.id}, b.id, b.company_id, b.card_number, b.name, b.status::text,
+        INSERT INTO "BeneficiaryPeriodSnapshot" (id, policy_period_id, beneficiary_id, company_id, card_number, name, status, completed_via, total_balance, remaining_balance, spent, service_usage)
+        SELECT 'snp_' || replace(gen_random_uuid()::text, '-', ''), ${active.id}, b.id, b.company_id, b.card_number, b.name, b.status::text, b.completed_via::text,
                b.total_balance, b.remaining_balance, COALESCE(s.spent, 0), u.usage
         FROM "Beneficiary" b
         LEFT JOIN LATERAL (
@@ -185,6 +185,51 @@ export async function openNewPolicyPeriod(input: { name: string; startsOn: strin
     return { success: true, ...result };
   } catch (error) {
     if (error instanceof Error && error.message === "NO_ACTIVE") return { error: "لا توجد وثيقة نشطة" };
+    throw error;
+  }
+}
+
+/**
+ * التراجع عن فتح الوثيقة الأخيرة: مسموح فقط قبل تسجيل أي حركة على الوثيقة الجديدة.
+ * يعيد أرصدة المستفيدين وحالاتهم من لقطة الوثيقة السابقة، ويحذف الجديدة ويعيد تفعيل السابقة.
+ */
+export async function revertPolicyPeriodOpening(confirmName: string) {
+  const session = await requireProgrammer();
+  if (!session) return { error: "غير مصرح" };
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const [active] = await tx.$queryRaw<Array<{ id: string; name: string }>>`SELECT id, name FROM "PolicyPeriod" WHERE status = 'ACTIVE' FOR UPDATE`;
+      if (!active) throw new Error("NO_ACTIVE");
+      if (confirmName.trim() !== active.name) throw new Error("CONFIRM");
+      const used = await tx.transaction.count({ where: { policy_period_id: active.id } });
+      if (used > 0) throw new Error(`USED:${used}`);
+      const previous = await tx.policyPeriod.findFirst({ where: { status: "ARCHIVED" }, orderBy: { archived_at: "desc" } });
+      if (!previous) throw new Error("NO_PREVIOUS");
+
+      await tx.$executeRaw`SELECT set_config('waad.skip_row_audit', '1', true)`;
+      const restored = await tx.$executeRaw`
+        UPDATE "Beneficiary" b
+        SET total_balance = s.total_balance, remaining_balance = s.remaining_balance,
+            status = s.status::"BeneficiaryStatus", completed_via = s.completed_via
+        FROM "BeneficiaryPeriodSnapshot" s
+        WHERE s.policy_period_id = ${previous.id} AND s.beneficiary_id = b.id
+      `;
+      await tx.beneficiaryPeriodSnapshot.deleteMany({ where: { policy_period_id: previous.id } });
+      await tx.policyPeriod.delete({ where: { id: active.id } });
+      await tx.policyPeriod.update({ where: { id: previous.id }, data: { status: "ACTIVE", archived_at: null, archived_by: null } });
+      await recordAudit(session, "REVERT_POLICY_PERIOD", { removed_period: active, reactivated_period: { id: previous.id, name: previous.name }, restored_beneficiaries: restored }, { tx });
+      return { restored, reactivated: previous.name };
+    }, { timeout: 600_000, maxWait: 30_000 });
+    revalidatePath("/admin/policy-periods");
+    revalidatePath("/beneficiaries");
+    revalidateTag("beneficiary-counts", "max");
+    return { success: true, ...result };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "NO_ACTIVE") return { error: "لا توجد وثيقة نشطة" };
+    if (message === "CONFIRM") return { error: "للتأكيد اكتب اسم الوثيقة الحالية كما هو" };
+    if (message === "NO_PREVIOUS") return { error: "لا توجد وثيقة سابقة للعودة إليها" };
+    if (message.startsWith("USED:")) return { error: `لا يمكن التراجع: سُجّلت ${message.slice(5)} حركة على الوثيقة الحالية` };
     throw error;
   }
 }

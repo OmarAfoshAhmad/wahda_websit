@@ -1,6 +1,7 @@
 import { 
   WalletCards,
   CalendarRange,
+  Archive,
   Building2, 
   ClipboardList, 
   DatabaseBackup, 
@@ -15,6 +16,7 @@ import type { ManagerPermissions } from "./permissions";
 
 export const BASE_NAV = [
   { name: "المخصص", href: "/dashboard", icon: WalletCards, perm: undefined },
+  { name: "أرشيف الوثائق", href: "/archive", icon: Archive, perm: undefined },
 ];
 
 export const MANAGER_NAV = [

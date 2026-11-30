@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Archive, Loader2 } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui";
-import { openNewPolicyPeriod, previewNewPolicyPeriod, updateActivePolicyPeriod } from "@/app/actions/policy-periods";
+import { openNewPolicyPeriod, previewNewPolicyPeriod, revertPolicyPeriodOpening, updateActivePolicyPeriod } from "@/app/actions/policy-periods";
 import { formatDateTripoli } from "@/lib/datetime";
 
 type Period = { id: string; name: string; startsOn: string; endsOn: string; status: "ACTIVE" | "ARCHIVED"; archivedAt: string | null; archivedBy: string | null; transactions: number; snapshots: number };
@@ -21,6 +21,8 @@ export function PolicyPeriodsClient({ periods }: { periods: Period[] }) {
   const [edit, setEdit] = useState({ name: active?.name ?? "", startsOn: active?.startsOn ?? "", endsOn: active?.endsOn ?? "" });
   const [next, setNext] = useState({ name: "", startsOn: "", endsOn: "", confirmName: "" });
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [revertName, setRevertName] = useState("");
+  const canRevert = Boolean(active && active.transactions === 0 && periods.some((period) => period.status === "ARCHIVED"));
 
   const run = (action: () => Promise<{ error?: string }>, done: string, after?: () => void) => {
     setMessage(null);
@@ -56,6 +58,13 @@ export function PolicyPeriodsClient({ periods }: { periods: Period[] }) {
             <label className="flex items-center gap-1 text-xs font-bold">إلى<Input type="date" value={edit.endsOn} onChange={(event) => setEdit({ ...edit, endsOn: event.target.value })} dir="ltr" className="w-40" /></label>
             <Button type="submit" disabled={busy}>حفظ</Button>
           </form>
+          {canRevert && (
+            <form className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 p-3 text-sm dark:bg-amber-950/30" onSubmit={(event) => { event.preventDefault(); if (window.confirm(`التراجع عن فتح «${active.name}» وإعادة الوثيقة السابقة بأرصدتها؟`)) run(() => revertPolicyPeriodOpening(revertName), "أُلغيت الوثيقة الجديدة وأُعيدت السابقة بأرصدتها", () => setRevertName("")); }}>
+              <span className="font-bold text-amber-900">لم تُسجَّل أي حركة على هذه الوثيقة بعد، فيمكن التراجع عن فتحها. اكتب اسمها للتأكيد:</span>
+              <Input value={revertName} onChange={(event) => setRevertName(event.target.value)} placeholder={active.name} className="w-48" aria-label="تأكيد التراجع" />
+              <Button type="submit" variant="outline" disabled={busy || revertName.trim() !== active.name}>تراجع عن الفتح</Button>
+            </form>
+          )}
         </Card>
       )}
 
@@ -100,7 +109,7 @@ export function PolicyPeriodsClient({ periods }: { periods: Period[] }) {
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {periods.map((period) => (
               <tr key={period.id}>
-                <td className="p-2 font-bold">{period.name}</td>
+                <td className="p-2 font-bold">{period.status === "ARCHIVED" ? <a href={`/archive/${period.id}`} className="text-primary underline">{period.name}</a> : period.name}</td>
                 <td className="p-2 tabular-nums">{day(period.startsOn)} — {day(period.endsOn)}</td>
                 <td className="p-2">{period.status === "ACTIVE" ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-700">نشطة</span> : <span className="text-xs text-slate-500">مؤرشفة{period.archivedAt ? ` ${formatDateTripoli(period.archivedAt)}` : ""}{period.archivedBy ? ` · ${period.archivedBy}` : ""}</span>}</td>
                 <td className="p-2 text-end tabular-nums">{period.transactions.toLocaleString("en")}</td>

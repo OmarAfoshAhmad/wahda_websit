@@ -264,6 +264,7 @@ model BeneficiaryPeriodSnapshot {
   card_number       String
   name              String
   status            String
+  completed_via     String?
   total_balance     Decimal      @db.Decimal(12, 2)
   remaining_balance Decimal      @db.Decimal(12, 2)
   spent             Decimal      @db.Decimal(12, 2)
