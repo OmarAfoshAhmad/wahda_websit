@@ -7,7 +7,13 @@ import { getCurrentInitialBalance } from "@/lib/initial-balance";
 import { BASE_BALANCE_SPENT_SUM_SQL } from "@/lib/base-balance-ledger";
 import { recordAudit } from "@/lib/audit";
 
+/**
+ * الوثائق لكل جهة (شركة): لكل شركة وثيقة نشطة واحدة، تُجدَّد في موعد عقدها وحدها.
+ * فتح وثيقة جديدة لشركة يؤرشف وثيقتها الحالية بلقطة لأرصدة مستفيديها ويجدد أرصدتهم فقط.
+ */
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const iso = (date: Date) => date.toISOString().slice(0, 10);
 
 async function requireProgrammer() {
   const session = await getSessionWithFreshPermissions();
@@ -21,20 +27,22 @@ function parseDates(startsOn: string, endsOn: string) {
   return { start: new Date(`${startsOn}T00:00:00Z`), end: new Date(`${endsOn}T00:00:00Z`) } as const;
 }
 
-/** الوثائق كلها (الأحدث أولًا) مع عدد حركات ولقطات كل وثيقة. */
+/** الشركات ووثائقها: النشطة لكل شركة مع عدد حركاتها، والمؤرشفة. */
 export async function listPolicyPeriods() {
   const session = await requireProgrammer();
   if (!session) return { error: "غير مصرح", periods: [] };
   const periods = await prisma.policyPeriod.findMany({
-    orderBy: { created_at: "desc" },
-    include: { _count: { select: { transactions: true, snapshots: true } } },
+    orderBy: [{ company: { name: "asc" } }, { starts_on: "desc" }],
+    include: { company: { select: { id: true, name: true } }, _count: { select: { transactions: true, snapshots: true } } },
   });
   return {
     periods: periods.map((period) => ({
       id: period.id,
+      companyId: period.company_id,
+      companyName: period.company?.name ?? "عام (حركات بلا شركة)",
       name: period.name,
-      startsOn: period.starts_on.toISOString().slice(0, 10),
-      endsOn: period.ends_on.toISOString().slice(0, 10),
+      startsOn: iso(period.starts_on),
+      endsOn: iso(period.ends_on),
       status: period.status,
       archivedAt: period.archived_at?.toISOString() ?? null,
       archivedBy: period.archived_by,
@@ -44,82 +52,71 @@ export async function listPolicyPeriods() {
   };
 }
 
-/** تعديل اسم الوثيقة النشطة وتاريخ سريانها. */
-export async function updateActivePolicyPeriod(input: { name: string; startsOn: string; endsOn: string }) {
+async function activePeriodOf(companyId: string) {
+  return prisma.policyPeriod.findFirst({ where: { status: "ACTIVE", company_id: companyId }, include: { company: { select: { name: true } } } });
+}
+
+/** تعديل اسم وتاريخ سريان الوثيقة النشطة لشركة. */
+export async function updateActivePolicyPeriod(input: { companyId: string; name: string; startsOn: string; endsOn: string }) {
   const session = await requireProgrammer();
   if (!session) return { error: "غير مصرح" };
   const name = input.name.trim().slice(0, 100);
   if (name.length < 2) return { error: "اكتب اسم الوثيقة" };
   const dates = parseDates(input.startsOn, input.endsOn);
   if ("error" in dates) return { error: dates.error };
-  const active = await prisma.policyPeriod.findFirst({ where: { status: "ACTIVE" } });
-  if (!active) return { error: "لا توجد وثيقة نشطة" };
+  const active = await activePeriodOf(input.companyId);
+  if (!active) return { error: "لا توجد وثيقة نشطة لهذه الجهة" };
   await prisma.policyPeriod.update({ where: { id: active.id }, data: { name, starts_on: dates.start, ends_on: dates.end } });
   await recordAudit(session, "UPDATE_POLICY_PERIOD", {
-    period_id: active.id,
-    before: { name: active.name, starts_on: active.starts_on.toISOString().slice(0, 10), ends_on: active.ends_on.toISOString().slice(0, 10) },
+    period_id: active.id, company: active.company?.name,
+    before: { name: active.name, starts_on: iso(active.starts_on), ends_on: iso(active.ends_on) },
     after: { name, starts_on: input.startsOn, ends_on: input.endsOn },
-  });
+  }, { companyId: input.companyId });
   revalidatePath("/admin/policy-periods");
   return { success: true };
 }
 
-type CompanyRow = { company_id: string | null; company_name: string | null; beneficiaries: number; new_balance: number; spent: number };
-
-async function companyBreakdown(initialBalance: number) {
-  return prisma.$queryRaw<CompanyRow[]>`
-    SELECT b.company_id, c.name AS company_name, COUNT(*)::int AS beneficiaries,
-           COALESCE(c.general_ceiling, ${initialBalance})::float8 AS new_balance,
-           COALESCE(SUM(s.spent), 0)::float8 AS spent
-    FROM "Beneficiary" b
-    LEFT JOIN "InsuranceCompany" c ON c.id = b.company_id
-    LEFT JOIN LATERAL (
-      SELECT ${BASE_BALANCE_SPENT_SUM_SQL} AS spent FROM "Transaction" t WHERE t.beneficiary_id = b.id
-    ) s ON true
-    WHERE b.deleted_at IS NULL
-    GROUP BY b.company_id, c.name, c.general_ceiling
-    ORDER BY c.name NULLS LAST
-  `;
-}
-
-/** معاينة فتح وثيقة جديدة: ما سيُؤرشف وما سيصبح عليه رصيد مستفيدي كل شركة. لا يغيّر شيئًا. */
-export async function previewNewPolicyPeriod(input: { startsOn: string; endsOn: string }) {
+/** معاينة فتح وثيقة جديدة لشركة: عدد مستفيديها ومصروفهم والرصيد الجديد. لا يغيّر شيئًا. */
+export async function previewNewPolicyPeriod(input: { companyId: string; startsOn: string; endsOn: string }) {
   const session = await requireProgrammer();
   if (!session) return { error: "غير مصرح" };
   const dates = parseDates(input.startsOn, input.endsOn);
   if ("error" in dates) return { error: dates.error };
-  const active = await prisma.policyPeriod.findFirst({ where: { status: "ACTIVE" }, include: { _count: { select: { transactions: true } } } });
-  if (!active) return { error: "لا توجد وثيقة نشطة" };
+  const active = await activePeriodOf(input.companyId);
+  if (!active) return { error: "لا توجد وثيقة نشطة لهذه الجهة" };
   const initialBalance = await getCurrentInitialBalance();
-  const companies = await companyBreakdown(initialBalance);
+  const [row] = await prisma.$queryRaw<Array<{ beneficiaries: number; suspended: number; spent: number; new_balance: number; transactions: number }>>`
+    SELECT COUNT(*)::int AS beneficiaries,
+           COUNT(*) FILTER (WHERE b.status = 'SUSPENDED')::int AS suspended,
+           COALESCE(SUM(s.spent), 0)::float8 AS spent,
+           COALESCE((SELECT general_ceiling FROM "InsuranceCompany" WHERE id = ${input.companyId}), ${initialBalance})::float8 AS new_balance,
+           (SELECT COUNT(*)::int FROM "Transaction" WHERE policy_period_id = ${active.id}) AS transactions
+    FROM "Beneficiary" b
+    LEFT JOIN LATERAL (SELECT ${BASE_BALANCE_SPENT_SUM_SQL} AS spent FROM "Transaction" t WHERE t.beneficiary_id = b.id) s ON true
+    WHERE b.deleted_at IS NULL AND b.company_id = ${input.companyId}
+  `;
   const warnings: string[] = [];
-  if (!input.startsOn.endsWith("-01-01")) {
+  if (input.startsOn.slice(5) !== "01-01") {
     warnings.push("سقوف الخدمات المعزولة (أسنان، بصريات، علاج طبيعي، فروسية) تتجدد مع بداية السنة الميلادية لا مع الوثيقة؛ بداية الوثيقة ليست 01/01.");
   }
-  if (dates.start.getTime() > Date.now() + 86_400_000) {
-    warnings.push("الوثيقة الجديدة تُفتح فورًا عند التنفيذ حتى لو كان تاريخ بدايتها لاحقًا.");
-  }
+  if (dates.start.getTime() > Date.now() + 86_400_000) warnings.push("الوثيقة الجديدة تُفتح فورًا عند التنفيذ حتى لو كان تاريخ بدايتها لاحقًا.");
   return {
-    active: { id: active.id, name: active.name, transactions: active._count.transactions },
+    company: active.company?.name ?? "",
+    active: { id: active.id, name: active.name, transactions: row.transactions },
     initialBalance,
-    companies,
-    totals: {
-      beneficiaries: companies.reduce((sum, row) => sum + row.beneficiaries, 0),
-      spent: companies.reduce((sum, row) => sum + row.spent, 0),
-      newBalances: companies.reduce((sum, row) => sum + row.beneficiaries * row.new_balance, 0),
-    },
+    beneficiaries: row.beneficiaries,
+    suspended: row.suspended,
+    spent: row.spent,
+    newBalance: row.new_balance,
     warnings,
   };
 }
 
 /**
- * فتح وثيقة جديدة في معاملة واحدة:
- * 1) لقطة لكل مستفيد (رصيده ومصروفه واستهلاك خدماته في الوثيقة الحالية)،
- * 2) أرشفة الوثيقة الحالية، 3) إنشاء الجديدة نشطة،
- * 4) تجديد الأرصدة: سقف الشركة العام (أو الرصيد الابتدائي)، والموقوف يبقى موقوفًا.
- * الحركات القديمة لا تُمس؛ الرصيد يُحسب من حركات الوثيقة النشطة فقط.
+ * فتح وثيقة جديدة لشركة في معاملة واحدة: لقطة لمستفيديها، أرشفة وثيقتها الحالية، إنشاء الجديدة،
+ * وتجديد أرصدة مستفيديها فقط (السقف العام للشركة أو الرصيد الابتدائي؛ الموقوف يبقى موقوفًا).
  */
-export async function openNewPolicyPeriod(input: { name: string; startsOn: string; endsOn: string; confirmName: string }) {
+export async function openNewPolicyPeriod(input: { companyId: string; name: string; startsOn: string; endsOn: string; confirmName: string }) {
   const session = await requireProgrammer();
   if (!session) return { error: "غير مصرح" };
   const name = input.name.trim().slice(0, 100);
@@ -128,12 +125,12 @@ export async function openNewPolicyPeriod(input: { name: string; startsOn: strin
   const dates = parseDates(input.startsOn, input.endsOn);
   if ("error" in dates) return { error: dates.error };
   const initialBalance = await getCurrentInitialBalance();
+  const companyId = input.companyId;
 
   try {
     const result = await prisma.$transaction(async (tx) => {
-      const [active] = await tx.$queryRaw<Array<{ id: string; name: string }>>`SELECT id, name FROM "PolicyPeriod" WHERE status = 'ACTIVE' FOR UPDATE`;
+      const [active] = await tx.$queryRaw<Array<{ id: string; name: string }>>`SELECT id, name FROM "PolicyPeriod" WHERE status = 'ACTIVE' AND company_id = ${companyId} FOR UPDATE`;
       if (!active) throw new Error("NO_ACTIVE");
-      // سجل واحد شامل بدل سجل لكل مستفيد.
       await tx.$executeRaw`SELECT set_config('waad.skip_row_audit', '1', true)`;
 
       const snapshots = await tx.$executeRaw`
@@ -154,11 +151,11 @@ export async function openNewPolicyPeriod(input: { name: string; startsOn: strin
             GROUP BY t.type
           ) x
         ) u ON true
-        WHERE b.deleted_at IS NULL
+        WHERE b.deleted_at IS NULL AND b.company_id = ${companyId}
       `;
 
       await tx.policyPeriod.update({ where: { id: active.id }, data: { status: "ARCHIVED", archived_at: new Date(), archived_by: session.username } });
-      const created = await tx.policyPeriod.create({ data: { name, starts_on: dates.start, ends_on: dates.end, status: "ACTIVE", opened_by: session.username } });
+      const created = await tx.policyPeriod.create({ data: { company_id: companyId, name, starts_on: dates.start, ends_on: dates.end, status: "ACTIVE", opened_by: session.username } });
 
       const renewed = await tx.$executeRaw`
         UPDATE "Beneficiary" b
@@ -166,16 +163,15 @@ export async function openNewPolicyPeriod(input: { name: string; startsOn: strin
             remaining_balance = COALESCE(c.general_ceiling, ${initialBalance}),
             status = CASE WHEN b.status = 'SUSPENDED' THEN 'SUSPENDED'::"BeneficiaryStatus" ELSE 'ACTIVE'::"BeneficiaryStatus" END,
             completed_via = NULL
-        FROM "Beneficiary" b2
-        LEFT JOIN "InsuranceCompany" c ON c.id = b2.company_id
-        WHERE b.id = b2.id AND b.deleted_at IS NULL
+        FROM "InsuranceCompany" c
+        WHERE c.id = b.company_id AND b.company_id = ${companyId} AND b.deleted_at IS NULL
       `;
 
       await recordAudit(session, "OPEN_POLICY_PERIOD", {
         archived_period: { id: active.id, name: active.name },
         new_period: { id: created.id, name, starts_on: input.startsOn, ends_on: input.endsOn },
         snapshots, renewed_beneficiaries: renewed, initial_balance: initialBalance,
-      }, { tx });
+      }, { companyId, tx });
       return { snapshots, renewed, periodId: created.id };
     }, { timeout: 600_000, maxWait: 30_000 });
 
@@ -184,26 +180,26 @@ export async function openNewPolicyPeriod(input: { name: string; startsOn: strin
     revalidateTag("beneficiary-counts", "max");
     return { success: true, ...result };
   } catch (error) {
-    if (error instanceof Error && error.message === "NO_ACTIVE") return { error: "لا توجد وثيقة نشطة" };
+    if (error instanceof Error && error.message === "NO_ACTIVE") return { error: "لا توجد وثيقة نشطة لهذه الجهة" };
     throw error;
   }
 }
 
 /**
- * التراجع عن فتح الوثيقة الأخيرة: مسموح فقط قبل تسجيل أي حركة على الوثيقة الجديدة.
- * يعيد أرصدة المستفيدين وحالاتهم من لقطة الوثيقة السابقة، ويحذف الجديدة ويعيد تفعيل السابقة.
+ * التراجع عن فتح آخر وثيقة لشركة: فقط قبل تسجيل أي حركة عليها. يعيد أرصدة مستفيديها وحالاتهم
+ * من لقطة الوثيقة السابقة، ويحذف الجديدة ويعيد تفعيل السابقة.
  */
-export async function revertPolicyPeriodOpening(confirmName: string) {
+export async function revertPolicyPeriodOpening(companyId: string, confirmName: string) {
   const session = await requireProgrammer();
   if (!session) return { error: "غير مصرح" };
   try {
     const result = await prisma.$transaction(async (tx) => {
-      const [active] = await tx.$queryRaw<Array<{ id: string; name: string }>>`SELECT id, name FROM "PolicyPeriod" WHERE status = 'ACTIVE' FOR UPDATE`;
+      const [active] = await tx.$queryRaw<Array<{ id: string; name: string }>>`SELECT id, name FROM "PolicyPeriod" WHERE status = 'ACTIVE' AND company_id = ${companyId} FOR UPDATE`;
       if (!active) throw new Error("NO_ACTIVE");
       if (confirmName.trim() !== active.name) throw new Error("CONFIRM");
       const used = await tx.transaction.count({ where: { policy_period_id: active.id } });
       if (used > 0) throw new Error(`USED:${used}`);
-      const previous = await tx.policyPeriod.findFirst({ where: { status: "ARCHIVED" }, orderBy: { archived_at: "desc" } });
+      const previous = await tx.policyPeriod.findFirst({ where: { status: "ARCHIVED", company_id: companyId }, orderBy: { archived_at: "desc" } });
       if (!previous) throw new Error("NO_PREVIOUS");
 
       await tx.$executeRaw`SELECT set_config('waad.skip_row_audit', '1', true)`;
@@ -217,7 +213,7 @@ export async function revertPolicyPeriodOpening(confirmName: string) {
       await tx.beneficiaryPeriodSnapshot.deleteMany({ where: { policy_period_id: previous.id } });
       await tx.policyPeriod.delete({ where: { id: active.id } });
       await tx.policyPeriod.update({ where: { id: previous.id }, data: { status: "ACTIVE", archived_at: null, archived_by: null } });
-      await recordAudit(session, "REVERT_POLICY_PERIOD", { removed_period: active, reactivated_period: { id: previous.id, name: previous.name }, restored_beneficiaries: restored }, { tx });
+      await recordAudit(session, "REVERT_POLICY_PERIOD", { removed_period: active, reactivated_period: { id: previous.id, name: previous.name }, restored_beneficiaries: restored }, { companyId, tx });
       return { restored, reactivated: previous.name };
     }, { timeout: 600_000, maxWait: 30_000 });
     revalidatePath("/admin/policy-periods");
@@ -226,7 +222,7 @@ export async function revertPolicyPeriodOpening(confirmName: string) {
     return { success: true, ...result };
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    if (message === "NO_ACTIVE") return { error: "لا توجد وثيقة نشطة" };
+    if (message === "NO_ACTIVE") return { error: "لا توجد وثيقة نشطة لهذه الجهة" };
     if (message === "CONFIRM") return { error: "للتأكيد اكتب اسم الوثيقة الحالية كما هو" };
     if (message === "NO_PREVIOUS") return { error: "لا توجد وثيقة سابقة للعودة إليها" };
     if (message.startsWith("USED:")) return { error: `لا يمكن التراجع: سُجّلت ${message.slice(5)} حركة على الوثيقة الحالية` };

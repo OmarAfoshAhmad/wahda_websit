@@ -24,6 +24,7 @@ export default async function ArchivedPeriodPage({ params, searchParams }: { par
   const { q = "", company = "", page: pageParam } = await searchParams;
   const period = await getPeriod(periodId);
   if (!period || period.status !== "ARCHIVED") notFound();
+  if (access.companyIds && period.company_id && !access.companyIds.includes(period.company_id)) notFound();
   const range = `${formatDateTripoli(period.starts_on)} — ${formatDateTripoli(period.ends_on)}`;
 
   const header = (

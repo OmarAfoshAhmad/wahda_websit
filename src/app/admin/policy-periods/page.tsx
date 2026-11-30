@@ -17,7 +17,7 @@ export default async function PolicyPeriodsPage() {
       <div className="mx-auto max-w-5xl space-y-5 pb-12">
         <div className="border-b border-slate-200 pb-4 dark:border-slate-800">
           <h1 className="flex items-center gap-2 text-2xl font-black text-slate-900 dark:text-white"><CalendarRange className="h-6 w-6 text-primary" /> الوثائق</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">وثيقة واحدة نشطة لكل الشركات. فتح وثيقة جديدة يؤرشف الحالية بأرصدتها وحركاتها (للبحث والكشوفات) ويجدد أرصدة المستفيدين.</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">لكل جهة وثيقتها: تُجدَّد كل جهة في موعد عقدها وحدها. فتح وثيقة جديدة لجهة يؤرشف وثيقتها الحالية بأرصدتها وحركاتها (للبحث والكشوفات) ويجدد أرصدة مستفيديها فقط.</p>
         </div>
         <PolicyPeriodsClient periods={periods} />
       </div>
