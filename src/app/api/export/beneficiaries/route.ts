@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getFiscalYear, getFiscalYearBounds } from "@/lib/insurance/fiscal-year";
+import { getCappedWindow, getFiscalYear } from "@/lib/insurance/fiscal-year";
 import ExcelJS from "exceljs";
 import { requireActiveFacilitySession, hasPermission } from "@/lib/session-guard";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -143,7 +143,7 @@ export async function GET(request: NextRequest) {
       }
 
       const fiscalYear = getFiscalYear(new Date());
-      const { start: startDate, end: endDate } = getFiscalYearBounds(fiscalYear);
+      const { start: startDate, end: endDate } = await getCappedWindow(prisma, companyIdParam, fiscalYear);
 
       const spentDentalRows = beneficiaryIds.length > 0
         ? await prisma.transaction.findMany({

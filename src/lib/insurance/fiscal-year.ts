@@ -16,3 +16,26 @@ export function getFiscalYearBounds(fiscalYear: number): { start: Date; end: Dat
     end: getEndOfDayTripoli(`${fiscalYear}-12-31`),
   };
 }
+
+type PeriodReader = { policyPeriod: { findFirst: (args: any) => Promise<{ starts_on: Date; ends_on: Date } | null> } };
+
+/**
+ * نافذة سقوف الخدمات المعزولة (أسنان، بصريات، علاج طبيعي، فروسية) لجهة:
+ * إن كانت وثيقتها النشطة مُجدَّدة (فُتحت بعد أرشفة وثيقة سابقة) فالنافذة هي مدة الوثيقة،
+ * وإلا فالسنة الميلادية كما كانت.
+ */
+export async function getCappedWindow(db: PeriodReader, companyId: string | null | undefined, fiscalYear: number): Promise<{ start: Date; end: Date }> {
+  if (companyId) {
+    const period = await db.policyPeriod.findFirst({
+      where: { company_id: companyId, status: "ACTIVE", company: { policy_periods: { some: { status: "ARCHIVED" } } } },
+      select: { starts_on: true, ends_on: true },
+    });
+    if (period) {
+      return {
+        start: getStartOfDayTripoli(period.starts_on.toISOString().slice(0, 10)),
+        end: getEndOfDayTripoli(period.ends_on.toISOString().slice(0, 10)),
+      };
+    }
+  }
+  return getFiscalYearBounds(fiscalYear);
+}

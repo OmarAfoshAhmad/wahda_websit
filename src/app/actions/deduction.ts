@@ -23,7 +23,7 @@ import {
 import { calculatePhysiotherapySessions } from "@/lib/physiotherapy-sessions";
 import { assertWithinCeiling, assertWithinSessionLimit, isCeilingExceeded, ceilingRejectionMessage } from "@/lib/insurance/ceiling-guard";
 import { getCappedConsumption, type WalletType } from "@/lib/insurance/consumption";
-import { getFiscalYear, getFiscalYearBounds } from "@/lib/insurance/fiscal-year";
+import { getCappedWindow, getFiscalYear } from "@/lib/insurance/fiscal-year";
 import { resolveWalletPolicy } from "@/lib/insurance/policy";
 
 export async function deductBalance(formData: {
@@ -212,7 +212,7 @@ export async function deductBalance(formData: {
       });
 
       if (type === "EQUESTRIAN" && equestrianSubCategory) {
-        const { start, end } = getFiscalYearBounds(fiscalYear);
+        const { start, end } = await getCappedWindow(tx, companyId, fiscalYear);
         const equestrianConsumption = await tx.transaction.aggregate({
           where: {
             beneficiary_id: beneficiary.id,

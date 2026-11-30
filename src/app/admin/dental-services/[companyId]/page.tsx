@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getFiscalYear, getFiscalYearBounds } from "@/lib/insurance/fiscal-year";
+import { getCappedWindow, getFiscalYear } from "@/lib/insurance/fiscal-year";
 import { notFound } from "next/navigation";
 import prisma from "@/lib/prisma";
 import { beneficiaryListSearchSql } from "@/lib/beneficiary-search";
@@ -293,7 +293,7 @@ export default async function DentalCompanyPage({
     });
 
     const fiscalYear = getFiscalYear(new Date());
-    const { start: startDate, end: endDate } = getFiscalYearBounds(fiscalYear);
+    const { start: startDate, end: endDate } = await getCappedWindow(prisma, companyId, fiscalYear);
 
     const filterConds: Prisma.Sql[] = [];
 

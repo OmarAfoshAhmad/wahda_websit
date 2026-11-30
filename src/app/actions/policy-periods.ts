@@ -112,9 +112,7 @@ export async function previewNewPolicyPeriod(input: { companyId: string; startsO
     WHERE b.deleted_at IS NULL AND b.company_id = ${input.companyId}
   `;
   const warnings: string[] = [];
-  if (input.startsOn.slice(5) !== "01-01") {
-    warnings.push("سقوف الخدمات المعزولة (أسنان، بصريات، علاج طبيعي، فروسية) تتجدد مع بداية السنة الميلادية لا مع الوثيقة؛ بداية الوثيقة ليست 01/01.");
-  }
+  warnings.push("سقوف الخدمات المعزولة (أسنان، بصريات، علاج طبيعي، فروسية) تتجدد مع هذه الوثيقة: يُحسب استهلاكها من تاريخ بدايتها.");
   if (dates.start.getTime() > Date.now() + 86_400_000) warnings.push("الوثيقة الجديدة تُفتح فورًا عند التنفيذ حتى لو كان تاريخ بدايتها لاحقًا.");
   return {
     company: active.company?.name ?? "",

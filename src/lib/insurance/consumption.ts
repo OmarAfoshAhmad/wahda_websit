@@ -1,6 +1,6 @@
 import type prisma from "@/lib/prisma";
 import type { TransactionType } from "@prisma/client";
-import { getFiscalYearBounds } from "./fiscal-year";
+import { getCappedWindow } from "./fiscal-year";
 
 type TxClient = Omit<typeof prisma, "$connect" | "$disconnect" | "$on" | "$transaction" | "$use" | "$extends">;
 
@@ -19,7 +19,8 @@ export async function getCappedConsumption(
   tx: TxClient,
   input: { beneficiaryId: string; walletType: WalletType; fiscalYear: number; before?: Date },
 ): Promise<number> {
-  const { start, end } = getFiscalYearBounds(input.fiscalYear);
+  const owner = await tx.beneficiary.findUnique({ where: { id: input.beneficiaryId }, select: { company_id: true } });
+  const { start, end } = await getCappedWindow(tx, owner?.company_id, input.fiscalYear);
   const categories: readonly string[] =
     input.walletType === "DENTAL" ? DENTAL_CATEGORIES : [input.walletType];
 

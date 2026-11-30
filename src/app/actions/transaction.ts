@@ -18,7 +18,7 @@ import { assertCompanyAccessForSession } from "@/lib/company-scope";
 import { calculatePhysiotherapySessions } from "@/lib/physiotherapy-sessions";
 import { assertWithinCeiling, assertWithinSessionLimit } from "@/lib/insurance/ceiling-guard";
 import { BASE_BALANCE_EXCLUDED_TRANSACTION_TYPES } from "@/lib/base-balance-ledger";
-import { getFiscalYear, getFiscalYearBounds } from "@/lib/insurance/fiscal-year";
+import { getCappedWindow, getFiscalYear } from "@/lib/insurance/fiscal-year";
 
 type CappedServiceType = "DENTAL" | "OPTICS" | "PHYSIOTHERAPY" | "EQUESTRIAN";
 
@@ -194,7 +194,7 @@ async function recalculateCappedServiceTransactionsForBeneficiary(
     return;
   }
 
-  const { start, end } = getFiscalYearBounds(year);
+  const { start, end } = await getCappedWindow(tx, beneficiary.company_id, year);
 
   const txs = await tx.transaction.findMany({
     where: {
