@@ -28,7 +28,7 @@ export default async function DentalServicesPage({
 
   // تحديد شروط الحركات بناءً على نوع المستخدم (المرفق يرى حركاته فقط)
   const isFacility = session.role === "FACILITY" || (!session.is_admin && !session.is_manager && !session.is_employee);
-  const transactionFilter: any = { is_cancelled: false, service_category: "DENTAL" };
+  const transactionFilter: any = { is_cancelled: false, policy_period: { status: "ACTIVE" }, service_category: "DENTAL" };
   if (isFacility) {
     transactionFilter.facility_id = session.id;
   }

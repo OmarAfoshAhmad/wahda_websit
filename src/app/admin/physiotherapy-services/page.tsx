@@ -28,7 +28,7 @@ export default async function PhysiotherapyServicesPage({
 
   // تحديد شروط الحركات بناءً على نوع المستخدم (المرفق يرى حركاته فقط)
   const isFacility = session.role === "FACILITY" || (!session.is_admin && !session.is_manager && !session.is_employee);
-  const transactionFilter: any = { is_cancelled: false, service_category: "PHYSIOTHERAPY" };
+  const transactionFilter: any = { is_cancelled: false, policy_period: { status: "ACTIVE" }, service_category: "PHYSIOTHERAPY" };
   if (isFacility) {
     transactionFilter.facility_id = session.id;
   }

@@ -122,6 +122,7 @@ export default async function DentalCompanyPage({
     company_id: companyId,
     type: "DENTAL",
     is_cancelled: false,
+    policy_period: { status: "ACTIVE" },
     ...(isFacility ? { facility_id: session.id } : selectedFacility ? { facility_id: selectedFacility.id } : {}),
   };
 

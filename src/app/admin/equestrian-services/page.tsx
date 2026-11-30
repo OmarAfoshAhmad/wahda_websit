@@ -28,7 +28,7 @@ export default async function EquestrianServicesPage({
 
   // تحديد شروط الحركات بناءً على نوع المستخدم (المرفق يرى حركاته فقط)
   const isFacility = session.role === "FACILITY" || (!session.is_admin && !session.is_manager && !session.is_employee);
-  const transactionFilter: any = { is_cancelled: false, type: "EQUESTRIAN" };
+  const transactionFilter: any = { is_cancelled: false, policy_period: { status: "ACTIVE" }, type: "EQUESTRIAN" };
   if (isFacility) {
     transactionFilter.facility_id = session.id;
   }

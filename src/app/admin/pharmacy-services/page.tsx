@@ -29,6 +29,7 @@ export default async function PharmacyServicesPage() {
   const transactionFilter = {
     is_cancelled: false,
     type: "PHARMACY" as const,
+    policy_period: { status: "ACTIVE" as const },
     ...(isFacility ? { facility_id: session.id } : {}),
   };
 

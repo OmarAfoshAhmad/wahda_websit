@@ -113,6 +113,7 @@ export default async function OpticsCompanyPage({
     company_id: companyId,
     type: "OPTICS",
     is_cancelled: false,
+    policy_period: { status: "ACTIVE" },
     ...(isFacility ? { facility_id: session.id } : selectedFacility ? { facility_id: selectedFacility.id } : {}),
   };
 
