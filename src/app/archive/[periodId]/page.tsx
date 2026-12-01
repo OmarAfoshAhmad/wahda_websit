@@ -17,11 +17,18 @@ const USAGE: Record<string, string> = { DENTAL: "أسنان", OPTICS: "بصري�
  * وثيقة مؤرشفة: للإدارة ملخص الشركات والبحث في أرصدة المستفيدين كما كانت عند الأرشفة،
  * وللمرفق تقرير حركاته في الوثيقة. قراءة فقط.
  */
-export default async function ArchivedPeriodPage({ params, searchParams }: { params: Promise<{ periodId: string }>; searchParams: Promise<{ q?: string; company?: string; page?: string }> }) {
+export default async function ArchivedPeriodPage({ params, searchParams }: { params: Promise<{ periodId: string }>; searchParams: Promise<{ q?: string; company?: string; page?: string; facility?: string; from?: string; to?: string }> }) {
   const access = await requireArchiveAccess();
   if (!access) redirect("/dashboard");
   const { periodId } = await params;
-  const { q = "", company = "", page: pageParam } = await searchParams;
+  const { q = "", company = "", page: pageParam, facility = "", from = "", to = "" } = await searchParams;
+  const dateQs = `&from=${from}&to=${to}`;
+  const dateInputs = (
+    <>
+      <label className="flex items-center gap-1 text-sm">من <input type="date" name="from" defaultValue={from} className="h-10 rounded-lg border border-slate-300 px-2 text-sm dark:border-slate-700 dark:bg-slate-900" /></label>
+      <label className="flex items-center gap-1 text-sm">إلى <input type="date" name="to" defaultValue={to} className="h-10 rounded-lg border border-slate-300 px-2 text-sm dark:border-slate-700 dark:bg-slate-900" /></label>
+    </>
+  );
   const period = await getPeriod(periodId);
   if (!period || period.status !== "ARCHIVED") notFound();
   if (access.companyIds && period.company_id && !access.companyIds.includes(period.company_id)) notFound();
@@ -36,16 +43,16 @@ export default async function ArchivedPeriodPage({ params, searchParams }: { par
 
   // المرفق: تقرير حركاته فقط
   if (access.facilityId) {
-    const rows = await archiveTransactions(period.id, { facilityId: access.facilityId, q });
+    const rows = await archiveTransactions(period.id, { facilityId: access.facilityId, q, from, to });
     const live = rows.filter((row) => !row.is_cancelled);
     return (
       <Shell facilityName={access.session.name} session={access.session}>
         <div id="printable-report" className="mx-auto max-w-5xl space-y-4 pb-12">
           {header}
           <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-            <form className="flex gap-2"><input name="q" defaultValue={q} placeholder="بحث بالاسم أو البطاقة" className="h-10 rounded-lg border border-slate-300 px-3 text-sm dark:border-slate-700 dark:bg-slate-900" /><button className="h-10 rounded-lg bg-primary px-4 text-sm font-bold text-white">بحث</button></form>
+            <form className="flex flex-wrap items-center gap-2"><input name="q" defaultValue={q} placeholder="بحث بالاسم أو البطاقة" className="h-10 rounded-lg border border-slate-300 px-3 text-sm dark:border-slate-700 dark:bg-slate-900" />{dateInputs}<button className="h-10 rounded-lg bg-primary px-4 text-sm font-bold text-white">بحث</button></form>
             <div className="flex gap-2">
-              <a href={`/api/export/policy-period?period=${period.id}&kind=transactions&q=${encodeURIComponent(q)}`} className="inline-flex h-10 items-center gap-1 rounded-lg border border-emerald-300 px-3 text-sm font-bold text-emerald-700"><Download className="h-4 w-4" /> Excel</a>
+              <a href={`/api/export/policy-period?period=${period.id}&kind=transactions&q=${encodeURIComponent(q)}${dateQs}`} className="inline-flex h-10 items-center gap-1 rounded-lg border border-emerald-300 px-3 text-sm font-bold text-emerald-700"><Download className="h-4 w-4" /> Excel</a>
               <PrintButton />
             </div>
           </div>
@@ -58,11 +65,16 @@ export default async function ArchivedPeriodPage({ params, searchParams }: { par
 
   const companyIds = access.companyIds ?? [];
   const page = Math.max(1, Number(pageParam) || 1);
-  const [summary, list, companies] = await Promise.all([
+  const txFiltered = Boolean(facility || from || to);
+  const [summary, list, companies, facilityGroups, txRows] = await Promise.all([
     archiveCompanySummary(period.id, companyIds),
     archiveBeneficiaries(period.id, companyIds, { q, companyId: company || undefined, page }),
     prisma.insuranceCompany.findMany({ where: { id: { in: companyIds } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    prisma.transaction.groupBy({ by: ["facility_id"], where: { policy_period_id: period.id, company_id: { in: companyIds } }, _count: { _all: true } }),
+    txFiltered ? archiveTransactions(period.id, { facilityId: facility || null, companyIds, q, from, to }) : Promise.resolve([]),
   ]);
+  const facilityNames = await prisma.facility.findMany({ where: { id: { in: facilityGroups.map((item) => item.facility_id) } }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+  const liveTx = txRows.filter((row) => !row.is_cancelled);
   const pages = Math.max(1, Math.ceil(list.total / ARCHIVE_PAGE_SIZE));
   const link = (next: number) => `/archive/${period.id}?q=${encodeURIComponent(q)}&company=${company}&page=${next}`;
 
@@ -87,6 +99,31 @@ export default async function ArchivedPeriodPage({ params, searchParams }: { par
               ))}
             </tbody>
           </table>
+        </Card>
+
+        <Card className="space-y-3 p-4">
+          <h2 className="text-lg font-black">تقرير الحركات</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+            <form className="flex flex-wrap items-center gap-2">
+              <select name="facility" defaultValue={facility} className="h-10 rounded-lg border border-slate-300 px-2 text-sm dark:border-slate-700 dark:bg-slate-900">
+                <option value="">كل المرافق</option>
+                {facilityNames.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+              {dateInputs}
+              <input name="q" defaultValue={q} placeholder="الاسم أو البطاقة (اختياري)" className="h-10 w-52 rounded-lg border border-slate-300 px-3 text-sm dark:border-slate-700 dark:bg-slate-900" />
+              <button className="h-10 rounded-lg bg-primary px-4 text-sm font-bold text-white">عرض</button>
+            </form>
+            {txFiltered && <div className="flex gap-2">
+              <a href={`/api/export/policy-period?period=${period.id}&kind=transactions&q=${encodeURIComponent(q)}&facility=${facility}${dateQs}`} className="inline-flex h-10 items-center gap-1 rounded-lg border border-emerald-300 px-3 text-sm font-bold text-emerald-700"><Download className="h-4 w-4" /> Excel</a>
+              <PrintButton />
+            </div>}
+          </div>
+          {txFiltered ? (
+            <>
+              <p className="text-sm">عدد الحركات: <strong>{liveTx.length.toLocaleString("en")}</strong> · الإجمالي: <strong>{money(liveTx.reduce((sum, row) => sum + Number(row.amount), 0))}</strong> د.ل · على الشركة: <strong>{money(liveTx.reduce((sum, row) => sum + Number(row.actual_company_share ?? row.amount), 0))}</strong> د.ل{txRows.length >= 5000 ? " · (أول 5000 حركة؛ ضيّق الفترة أو استخدم Excel)" : ""}</p>
+              <TransactionsTable rows={txRows} />
+            </>
+          ) : <p className="text-sm text-slate-500">اختر مرفقًا أو فترة (من/إلى) ثم «عرض».</p>}
         </Card>
 
         <Card className="space-y-3 p-4">

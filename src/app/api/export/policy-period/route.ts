@@ -20,6 +20,9 @@ export async function GET(req: NextRequest) {
   const kind = url.searchParams.get("kind") === "beneficiaries" ? "beneficiaries" : "transactions";
   const q = (url.searchParams.get("q") ?? "").trim();
   const company = url.searchParams.get("company") ?? "";
+  const from = url.searchParams.get("from") ?? "";
+  const to = url.searchParams.get("to") ?? "";
+  const facility = url.searchParams.get("facility") ?? "";
   const companyIds = access.companyIds ? (company && access.companyIds.includes(company) ? [company] : access.companyIds) : null;
 
   const workbook = new ExcelJS.Workbook();
@@ -49,7 +52,7 @@ export async function GET(req: NextRequest) {
       });
     }
   } else {
-    const rows = await archiveTransactions(period.id, { facilityId: access.facilityId, companyIds, q, take: 100_000 });
+    const rows = await archiveTransactions(period.id, { facilityId: access.facilityId ?? (facility || null), companyIds, q, from, to, take: 100_000 });
     sheet.columns = [
       { header: "التاريخ", key: "date", width: 12 }, { header: "رقم البطاقة", key: "card", width: 20 }, { header: "المستفيد", key: "name", width: 30 },
       { header: "النوع", key: "type", width: 14 }, { header: "المرفق", key: "facility", width: 26 }, { header: "المبلغ", key: "amount", width: 12 },

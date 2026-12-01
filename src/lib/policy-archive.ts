@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { getEndOfDayTripoli, getStartOfDayTripoli } from "@/lib/datetime";
 import prisma from "@/lib/prisma";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
 import { getAllowedCompanyIds } from "@/lib/company-scope";
@@ -59,14 +60,18 @@ export async function archiveBeneficiaries(periodId: string, companyIds: string[
 }
 
 /** حركات الوثيقة: لمستفيد (كشفه) أو لمرفق (تقريره)، مرتبة زمنيًا. */
-export async function archiveTransactions(periodId: string, filter: { beneficiaryId?: string; facilityId?: string | null; companyIds?: string[] | null; q?: string; take?: number }) {
+export async function archiveTransactions(periodId: string, filter: { beneficiaryId?: string; facilityId?: string | null; companyIds?: string[] | null; q?: string; take?: number; from?: string; to?: string }) {
   const q = (filter.q ?? "").trim();
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  const from = filter.from && day.test(filter.from) ? getStartOfDayTripoli(filter.from) : null;
+  const to = filter.to && day.test(filter.to) ? getEndOfDayTripoli(filter.to) : null;
   return prisma.transaction.findMany({
     where: {
       policy_period_id: periodId,
       ...(filter.beneficiaryId ? { beneficiary_id: filter.beneficiaryId } : {}),
       ...(filter.facilityId ? { facility_id: filter.facilityId } : {}),
       ...(filter.companyIds ? { company_id: { in: filter.companyIds } } : {}),
+      ...(from || to ? { created_at: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
       ...(q ? { beneficiary: { OR: [{ name: { contains: q, mode: "insensitive" } }, { card_number: { contains: q, mode: "insensitive" } }] } } : {}),
     },
     orderBy: [{ created_at: "asc" }, { id: "asc" }],
