@@ -6,6 +6,7 @@ import { Shell } from "@/components/shell";
 import { Card } from "@/components/ui";
 import prisma from "@/lib/prisma";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
+import { canAccessAdmin } from "@/lib/permissions";
 
 const CARD_COLORS = [
   { bg: "from-teal-50 to-teal-100/50", border: "border-teal-200", badge: "bg-teal-100 text-teal-700" },
@@ -97,6 +98,7 @@ export default async function PharmacyServicesPage() {
                 <MessagesSquare className="h-4 w-4" /> طلبات المستفيدين
                 {ordersBadge > 0 && <span className="rounded-full bg-white px-1.5 text-xs font-black text-teal-700">{ordersBadge}</span>}
               </Link>
+              {canAccessAdmin(session) && <Link href="/admin/pharmacy-services/beneficiary-orders" className="inline-flex w-fit items-center gap-1.5 rounded-md border border-teal-300 px-3 py-2 text-sm font-bold text-teal-700 hover:bg-teal-50 dark:border-teal-800 dark:text-teal-300 dark:hover:bg-teal-950/30">كل طلبات المستفيدين</Link>}
               <Link href="/admin/pharmacy-services/transactions" className="inline-flex w-fit items-center gap-1.5 rounded-md border border-teal-300 px-3 py-2 text-sm font-bold text-teal-700 hover:bg-teal-50 dark:border-teal-800 dark:text-teal-300 dark:hover:bg-teal-950/30">
                 <Receipt className="h-4 w-4" /> حركات الصيدلية
               </Link>
