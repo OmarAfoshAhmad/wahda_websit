@@ -99,6 +99,7 @@ export default async function PharmacyServicesPage() {
                 {ordersBadge > 0 && <span className="rounded-full bg-white px-1.5 text-xs font-black text-teal-700">{ordersBadge}</span>}
               </Link>
               {canAccessAdmin(session) && <Link href="/admin/pharmacy-services/beneficiary-orders" className="inline-flex w-fit items-center gap-1.5 rounded-md border border-teal-300 px-3 py-2 text-sm font-bold text-teal-700 hover:bg-teal-50 dark:border-teal-800 dark:text-teal-300 dark:hover:bg-teal-950/30">كل طلبات المستفيدين</Link>}
+              {canAccessAdmin(session) && <Link href="/admin/pharmacy-services/attachments-cleanup" className="inline-flex w-fit items-center gap-1.5 rounded-md border border-red-300 px-3 py-2 text-sm font-bold text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300">حذف صور شركة</Link>}
               <Link href="/admin/pharmacy-services/transactions" className="inline-flex w-fit items-center gap-1.5 rounded-md border border-teal-300 px-3 py-2 text-sm font-bold text-teal-700 hover:bg-teal-50 dark:border-teal-800 dark:text-teal-300 dark:hover:bg-teal-950/30">
                 <Receipt className="h-4 w-4" /> حركات الصيدلية
               </Link>
