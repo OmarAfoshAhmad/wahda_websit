@@ -50,3 +50,4 @@ export const EQUESTRIAN_NAV = { name: "الفروسية", href: "/admin/equestri
 export const PHARMACY_NAV = { name: "خدمات الصيدلية", href: "/admin/pharmacy-services", icon: Stethoscope };
 
 export const EMPLOYEE_HOME_NAV = { name: "الرئيسية", href: "/cash-claim", icon: Home };
+export const FACILITY_REPORTS_NAV = { name: "تقاريري", href: "/my-reports", icon: ClipboardList };

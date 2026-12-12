@@ -15,11 +15,13 @@ import { ThemeSwitcher } from "./theme-switcher";
 import { PharmacyAlerts } from "./pharmacy/pharmacy-alerts";
 import { PharmacyOnboardingGate } from "./pharmacy/pharmacy-onboarding-gate";
 import { hasPermission } from "@/lib/permissions";
+import { canUseFacilityReports } from "@/lib/facility-report-access";
 import { 
   BASE_NAV, 
   MANAGER_NAV, 
   MAINTENANCE_NAV, 
   EMPLOYEE_HOME_NAV,
+  FACILITY_REPORTS_NAV,
   DENTAL_NAV,
   OPTICS_NAV,
   PHYSIOTHERAPY_NAV,
@@ -141,6 +143,7 @@ export function Shell({
 
     return [
       ...filteredBaseNav,
+      ...(canUseFacilityReports(session) ? [FACILITY_REPORTS_NAV] : []),
       ...(showDentalTab ? [DENTAL_NAV] : []),
       ...(showOpticsTab ? [OPTICS_NAV] : []),
       ...(showPhysiotherapyTab ? [PHYSIOTHERAPY_NAV] : []),
