@@ -17,6 +17,7 @@ import {
   updateChronicDrug,
 } from "@/app/actions/pharmacy-beneficiaries";
 import { importFamilyPhones, type PhoneImportStatus } from "@/app/actions/pharmacy-phone-import";
+import { unlockChronicDrug } from "@/app/actions/pharmacy";
 import { formatDateTripoli } from "@/lib/datetime";
 import { ManualDispenseForm } from "@/components/pharmacy/manual-dispense-form";
 import { ChronicLastDispenseForm } from "@/components/pharmacy/chronic-last-dispense-form";
@@ -572,7 +573,14 @@ function BeneficiaryDrawer({ companyId, beneficiaryId, onClose, onChanged }: { c
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs text-slate-600 dark:text-slate-300" dir="auto">{drug.notes || "بلا ملاحظات"}</span>
                           {(canEditChronic || canDeleteChronic) && (
-                            <span className="flex gap-1">
+                            <span className="flex flex-wrap gap-1">
+                              {canEditChronic && !drug.eligible && (
+                                <Button type="button" variant="outline" disabled={busy} onClick={() => {
+                                  const reason = window.prompt(`سبب السماح بصرف «${drug.name}» مبكرًا لهذا المستفيد لمرة واحدة:`);
+                                  if (reason === null) return;
+                                  run(() => unlockChronicDrug(drug.id, reason), "سُمح بالصرف المبكر لمرة واحدة");
+                                }}>السماح بالصرف المبكر</Button>
+                              )}
                               {canEditChronic && <button type="button" onClick={() => setEditingNotes({ id: drug.id, name: drug.name, value: drug.notes ?? "" })} className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2 py-1 text-xs font-bold hover:bg-slate-50 dark:border-slate-600"><Pencil className="h-3 w-3" /> تعديل</button>}
                               {canDeleteChronic && <button type="button" disabled={busy} onClick={() => { if (window.confirm(`إيقاف ${drug.name}؟ لن يظهر للصيدليات، ويبقى سجل صرفه.`)) run(() => updateChronicDrug(drug.id, { active: false }), `أُوقف ${drug.name}`); }} className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50"><Pause className="h-3 w-3" /> إيقاف</button>}
                             </span>

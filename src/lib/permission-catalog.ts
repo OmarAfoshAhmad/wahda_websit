@@ -66,7 +66,7 @@ export const PERMISSION_DEFINITIONS: ReadonlyArray<PermissionDefinition> = [
   { key: "view_equestrian_beneficiaries", label: "عرض مستفيدي خدمات الفروسية", group: "equestrian" },
   { key: "pharmacy_services", label: "صلاحية خدمات الصيدلية (صرف، حركات، كشف)", group: "pharmacy" },
   { key: "view_pharmacy_beneficiaries", label: "عرض مستفيدي خدمات الصيدلية", group: "pharmacy" },
-  { key: "manage_pharmacy_chronic", label: "إضافة وتعديل الأدوية المزمنة (استيراد، إضافة، تعديل، إعادة تفعيل)", group: "pharmacy" },
+  { key: "manage_pharmacy_chronic", label: "إدارة الأدوية المزمنة (استيراد، إضافة، تعديل، صرف مبكر)", group: "pharmacy" },
   { key: "delete_pharmacy_chronic", label: "حذف (إيقاف) الأدوية المزمنة للمستفيدين وإعادتها", group: "pharmacy" },
   { key: "manage_pharmacy_phones", label: "إدارة هواتف مستفيدي الصيدلية وكلمات مرور الأسر (استيراد وتعديل)", group: "pharmacy" },
   { key: "manual_pharmacy_dispense", label: "خصم صيدلية يدوي (روتيني أو مزمن) باسم مرفق محدد", group: "pharmacy" },
