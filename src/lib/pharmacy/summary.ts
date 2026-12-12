@@ -108,14 +108,14 @@ export type ChronicDrugStatus = {
 };
 
 /** الأدوية المزمنة المرتبطة بالمستفيد مع آخر صرف لكل دواء (من أي مرفق) وموعد الأهلية التالي. */
-export async function getChronicDrugStatuses(beneficiaryId: string, intervalDays: number, now = new Date()): Promise<ChronicDrugStatus[]> {
-  const links = await prisma.beneficiaryChronicDrug.findMany({
+export async function getChronicDrugStatuses(beneficiaryId: string, intervalDays: number, now = new Date(), client: PharmacyClient = prisma): Promise<ChronicDrugStatus[]> {
+  const links = await client.beneficiaryChronicDrug.findMany({
     where: { beneficiary_id: beneficiaryId, active: true },
     orderBy: [{ sort_order: "asc" }, { created_at: "asc" }],
     select: { id: true, notes: true, imported_last_dispensed_at: true, imported_last_facility: true, unlocked_at: true, drug: { select: { id: true, name: true } } },
   });
   if (links.length === 0) return [];
-  const lastItems = await prisma.pharmacyDispenseItem.findMany({
+  const lastItems = await client.pharmacyDispenseItem.findMany({
     where: { drug_id: { in: links.map((link) => link.drug.id) }, dispense: { beneficiary_id: beneficiaryId, medicine_category: "CHRONIC", ...ACTIVE_DISPENSE } },
     orderBy: { dispense: { created_at: "desc" } },
     distinct: ["drug_id"],

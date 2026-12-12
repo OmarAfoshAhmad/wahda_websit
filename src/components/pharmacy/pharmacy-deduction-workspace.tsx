@@ -294,11 +294,11 @@ export function PharmacyDeductionWorkspace({
                       usage={usageFor("CHRONIC")}
                       intervalDays={workspace.chronicIntervalDays}
                       onUnlock={workspace.canUnlockChronic ? async (drug) => {
-                        const reason = window.prompt(`سبب إعادة تفعيل «${drug.drug_name}» (مثال: صُرف جزء من الحصة فقط):`);
+                        const reason = window.prompt(`سبب السماح بصرف «${drug.drug_name}» مبكرًا لهذا المستفيد لمرة واحدة:`);
                         if (reason === null) return;
                         const response = await unlockChronicDrug(drug.id, reason);
                         if (response.error) { setNotice({ type: "error", text: response.error }); return; }
-                        setNotice({ type: "success", text: `أعيد تفعيل ${drug.drug_name}، ويمكن صرفه الآن` });
+                        setNotice({ type: "success", text: `سُمح بصرف ${drug.drug_name} مبكرًا لهذا المستفيد لمرة واحدة` });
                         await reload();
                       } : undefined}
                       onReview={setPending}
@@ -669,7 +669,7 @@ function ChronicTab({
   orderCard: { orderId: string; preselect: string[] } | null;
   usage: Usage | undefined;
   intervalDays: number;
-  /** لموظفي الإدارة: إعادة تفعيل دواء مقفل صُرف جزء من حصته فقط. */
+  /** اعتماد صرف مبكر لمرة واحدة للدواء المقفل. */
   onUnlock?: (drug: ChronicDrug) => Promise<void>;
   onReview: (pending: PendingDispense) => void;
   submit: (items: Array<{ chronicDrugId: string; price: number }>, files: { INSURANCE_CARD?: File }, idempotencyKey: string) => Promise<{ error?: string } | undefined>;
@@ -726,12 +726,12 @@ function ChronicTab({
                     {!drug.eligible && <LockKeyhole className="h-3 w-3" aria-hidden />}
                     {drug.last_dispensed_at ? `آخر صرف ${tripoliDate(drug.last_dispensed_at)} لدى ${drug.last_facility_name}` : "لم يُصرف من قبل"}
                     {!drug.eligible && drug.next_eligible_at ? ` · متاح من ${tripoliDate(drug.next_eligible_at)}` : ""}
-                    {drug.unlocked ? " · أعيد تفعيله يدويًا" : ""}
+                    {drug.unlocked ? " · مسموح بصرف مبكر لمرة واحدة" : ""}
                   </span>
                 </span>
               </label>
               {!drug.eligible && onUnlock && (
-                <Button type="button" variant="outline" className="h-9 text-xs font-black" onClick={() => void onUnlock(drug)}>إعادة تفعيل</Button>
+                <Button type="button" variant="outline" className="min-h-9 whitespace-normal px-2 text-xs font-black" onClick={() => void onUnlock(drug)}>السماح بالصرف المبكر</Button>
               )}
               {checked && <Input aria-label={`سعر ${drug.drug_name}`} placeholder="السعر (د.ل)" type="number" inputMode="decimal" dir="ltr" min="0" step="0.01" value={selected[drug.id]} onChange={(event) => setSelected((current) => ({ ...current, [drug.id]: event.target.value }))} className="h-10" />}
             </li>

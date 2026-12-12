@@ -575,7 +575,7 @@ async function recordPharmacyDispense(tx: Tx, input: {
 }
 
 /** كل دواء مزمن يُصرف مرة كل chronic_interval_days يومًا (من أي مرفق)، ما لم تُعِد الإدارة تفعيله. */
-async function assertChronicEligible(tx: Tx, companyId: string, beneficiaryId: string, links: Array<{ drug_id: string; imported_last_dispensed_at: Date | null; imported_last_facility: string | null; unlocked_at: Date | null; drug: { name: string } }>) {
+async function assertChronicEligible(tx: Tx, companyId: string, beneficiaryId: string, links: Array<{ id: string; drug_id: string; imported_last_dispensed_at: Date | null; imported_last_facility: string | null; unlocked_at: Date | null; drug: { name: string } }>) {
   const policy = await loadPharmacyPolicy(tx, companyId);
   const intervalDays = policy?.pharmacy_config?.chronic_interval_days ?? 28;
   const now = new Date();
@@ -595,6 +595,12 @@ async function assertChronicEligible(tx: Tx, companyId: string, beneficiaryId: s
       throw new PharmacyRuleError(`${link.drug.name} صُرف ${where}، ويُسمح بصرفه مجددًا من ${next}`);
     }
   }
+  const overrides = links.filter((link) => link.unlocked_at).map((link) => link.id);
+  // Both callers hold the beneficiary lock and record the dispense in this transaction.
+  if (overrides.length) await tx.beneficiaryChronicDrug.updateMany({
+    where: { beneficiary_id: beneficiaryId, id: { in: overrides } },
+    data: { unlocked_at: null },
+  });
 }
 
 function toErrorResult(error: unknown) {
@@ -795,22 +801,34 @@ export async function dispenseChronicDrugs(formData: FormData) {
  * يُسمح لصاحب صلاحية إلغاء الحركات، أو للمرفق نفسه في يوم الصرف ذاته (بتوقيت طرابلس).
  */
 /**
- * إعادة تفعيل دواء مزمن مقفل (صُرف جزء من الحصة فقط): يُسمح بصرفه الآن مرة أخرى،
- * والصرف التالي يبدأ دورة جديدة. لموظفي الإدارة فقط، ويُسجّل في سجل التدقيق.
+ * السماح بصرف مبكر لدواء مقفل لمستفيد محدد، مرة واحدة.
  */
 export async function unlockChronicDrug(chronicDrugId: string, reason: string) {
   const link = await prisma.beneficiaryChronicDrug.findUnique({ where: { id: chronicDrugId }, select: { id: true, beneficiary: { select: { id: true, company_id: true } }, drug: { select: { name: true } } } });
   if (!link) return { error: "الدواء غير موجود" };
   const access = await requirePharmacySession(link.beneficiary.company_id, "read");
   if ("error" in access) return { error: access.error };
-  if (!canAccessAdmin(access.session) || !hasPermission(access.session, "manage_pharmacy_chronic")) return { error: "إعادة التفعيل تتطلب صلاحية إدارة الأدوية المزمنة" };
-  const note = reason.trim().slice(0, 300);
-  if (!note) return { error: "اكتب سبب إعادة التفعيل" };
-  await prisma.$transaction([
-    prisma.beneficiaryChronicDrug.update({ where: { id: link.id }, data: { unlocked_at: new Date() } }),
-    prisma.auditLog.create({ data: { facility_id: access.session.id, user: access.session.username, action: "PHARMACY_CHRONIC_UNLOCK", metadata: { chronic_drug_id: link.id, beneficiary_id: link.beneficiary.id, drug: link.drug.name, reason: note } } }),
-  ]);
-  return { success: true };
+  if (!canAccessAdmin(access.session) || !hasPermission(access.session, "manage_pharmacy_chronic")) return { error: "الصرف المبكر يتطلب صلاحية إدارة الأدوية المزمنة" };
+  const note = typeof reason === "string" ? reason.trim() : "";
+  if (!note || note.length > 300) return { error: "اكتب سبب الصرف المبكر في 300 حرف أو أقل" };
+  const companyId = link.beneficiary.company_id;
+  if (!companyId) return { error: "المستفيد غير مرتبط بشركة" };
+  return prisma.$transaction(async (tx) => {
+    await lockBeneficiary(tx, link.beneficiary.id);
+    const beneficiary = await tx.beneficiary.findFirst({
+      where: { id: link.beneficiary.id, company_id: companyId, deleted_at: null },
+      select: { id: true },
+    });
+    if (!beneficiary) return { error: "المستفيد غير متاح ضمن الشركة" };
+    const policy = await loadPharmacyPolicy(tx, companyId);
+    const now = new Date();
+    const drugs = await getChronicDrugStatuses(beneficiary.id, policy?.pharmacy_config?.chronic_interval_days ?? 28, now, tx);
+    const drug = drugs.find((item) => item.id === link.id);
+    if (!drug || drug.eligible) return { error: "يُمنح الاستثناء للدواء المقفل فقط" };
+    await tx.beneficiaryChronicDrug.update({ where: { id: link.id }, data: { unlocked_at: now } });
+    await tx.auditLog.create({ data: { facility_id: access.session.id, user: access.session.username, action: "PHARMACY_CHRONIC_UNLOCK", metadata: { chronic_drug_id: link.id, beneficiary_id: beneficiary.id, drug: drug.drug_name, reason: note, original_next_eligible_at: drug.next_eligible_at } } });
+    return { success: true };
+  });
 }
 
 /**
