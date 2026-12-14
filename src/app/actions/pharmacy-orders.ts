@@ -1,5 +1,7 @@
 "use server";
 
+import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
+
 import { recordAudit } from "@/lib/audit";
 
 import { copyFile, unlink } from "node:fs/promises";
@@ -113,6 +115,11 @@ export async function createPharmacyOrder(formData: FormData) {
   const beneficiary = await requireBeneficiary();
   if (!beneficiary) return { error: "انتهت الجلسة، سجّل الدخول مجددًا" };
   if (beneficiary.status === "SUSPENDED" || !beneficiary.company_id) return { error: "حسابك غير نشط لخدمات الصيدلية" };
+  const company = await prisma.insuranceCompany.findFirst({
+    where: { id: beneficiary.company_id, pharmacy_visible_to_facilities: true },
+    select: { id: true },
+  });
+  if (!company) return { error: "طلبات الصيدلية لهذه الشركة غير متاحة حاليًا" };
   const limited = await checkRateLimit(`pharmacy-order:${beneficiary.id}`, "api");
   if (limited) return { error: limited };
 
@@ -469,7 +476,7 @@ export async function listFacilityPharmacyOrders(filter: "OPEN" | "CLOSED") {
   const session = await requirePharmacyFacility();
   if (!session) return { error: "غير مصرح", items: [] };
   const orders = await prisma.pharmacyOrder.findMany({
-    where: { facility_id: session.id, status: filter === "OPEN" ? { in: OPEN_STATUSES } : { notIn: OPEN_STATUSES } },
+    where: { facility_id: session.id, company_id: { in: await getPharmacyCompanyIds(session) }, status: filter === "OPEN" ? { in: OPEN_STATUSES } : { notIn: OPEN_STATUSES } },
     orderBy: { updated_at: "desc" },
     take: 100,
     select: {
@@ -497,7 +504,7 @@ export async function listFacilityPharmacyOrders(filter: "OPEN" | "CLOSED") {
 export async function getFacilityPharmacyOrder(orderId: string) {
   const session = await requirePharmacyFacility();
   if (!session) return { error: "غير مصرح" };
-  const order = await loadOrderThread({ id: orderId, facility_id: session.id }, "FACILITY");
+  const order = await loadOrderThread({ id: orderId, facility_id: session.id, company_id: { in: await getPharmacyCompanyIds(session) } }, "FACILITY");
   return order ? { order } : { error: "الطلب غير موجود" };
 }
 
@@ -505,7 +512,7 @@ export async function getFacilityPharmacyOrder(orderId: string) {
 export async function sendFacilityOrderMessage(formData: FormData) {
   const session = await requirePharmacyFacility();
   if (!session) return { error: "غير مصرح" };
-  const order = await prisma.pharmacyOrder.findFirst({ where: { id: String(formData.get("orderId") ?? ""), facility_id: session.id }, select: { id: true, beneficiary_id: true, facility_id: true, status: true } });
+  const order = await prisma.pharmacyOrder.findFirst({ where: { id: String(formData.get("orderId") ?? ""), facility_id: session.id, company_id: { in: await getPharmacyCompanyIds(session) } }, select: { id: true, beneficiary_id: true, facility_id: true, status: true } });
   if (!order) return { error: "الطلب غير موجود" };
   if (!OPEN_STATUSES.includes(order.status)) return { error: "الطلب مغلق" };
   return appendMessage(order, "FACILITY", formData);
@@ -523,7 +530,7 @@ export async function updateFacilityPharmacyOrder(orderId: string, action: keyof
   if (!session) return { error: "غير مصرح" };
   const transition = FACILITY_TRANSITIONS[action];
   if (!transition) return { error: "إجراء غير صالح" };
-  const order = await prisma.pharmacyOrder.findFirst({ where: { id: orderId, facility_id: session.id }, select: { id: true, beneficiary_id: true, facility_id: true, status: true, fulfillment: true } });
+  const order = await prisma.pharmacyOrder.findFirst({ where: { id: orderId, facility_id: session.id, company_id: { in: await getPharmacyCompanyIds(session) } }, select: { id: true, beneficiary_id: true, facility_id: true, status: true, fulfillment: true } });
   if (!order) return { error: "الطلب غير موجود" };
   if (!transition.from.includes(order.status)) return { error: "لا يمكن تنفيذ هذا الإجراء في حالة الطلب الحالية" };
   if (action === "OUT_FOR_DELIVERY" && order.fulfillment !== "DELIVERY") return { error: "هذا الطلب للاستلام من الصيدلية" };
@@ -539,7 +546,7 @@ export async function startDispenseFromOrder(orderId: string) {
   const session = await requirePharmacyFacility();
   if (!session) return { error: "غير مصرح" };
   const order = await prisma.pharmacyOrder.findFirst({
-    where: { id: orderId, facility_id: session.id },
+    where: { id: orderId, facility_id: session.id, company_id: { in: await getPharmacyCompanyIds(session) } },
     select: { id: true, beneficiary_id: true, company_id: true, medicine_category: true, status: true, prescription_id: true, messages: { where: { attachment_kind: { not: null }, sender: "BENEFICIARY" }, orderBy: { created_at: "desc" }, select: { attachment_kind: true, file_name: true, mime_type: true, storage_path: true } } },
   });
   if (!order) return { error: "الطلب غير موجود" };
@@ -576,6 +583,6 @@ export async function startDispenseFromOrder(orderId: string) {
 export async function getFacilityOrdersBadge() {
   const session = await requirePharmacyFacility();
   if (!session) return { count: 0 };
-  const count = await prisma.pharmacyOrder.count({ where: { facility_id: session.id, status: { in: OPEN_STATUSES }, OR: [{ status: "PENDING" }, { messages: { some: { sender: "BENEFICIARY", read_at: null } } }] } });
+  const count = await prisma.pharmacyOrder.count({ where: { facility_id: session.id, company_id: { in: await getPharmacyCompanyIds(session) }, status: { in: OPEN_STATUSES }, OR: [{ status: "PENDING" }, { messages: { some: { sender: "BENEFICIARY", read_at: null } } }] } });
   return { count };
 }

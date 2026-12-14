@@ -3,7 +3,7 @@ import ExcelJS from "exceljs";
 import prisma from "@/lib/prisma";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
 import { canAccessAdmin } from "@/lib/permissions";
-import { getAllowedCompanyIds } from "@/lib/company-scope";
+import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
 import { buildDispenseWhere, DISPENSE_CATEGORIES, type DispenseFilterParams } from "@/lib/pharmacy/dispense-filter";
 import { formatDateTripoli } from "@/lib/datetime";
 
@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   if (!session.is_admin && !hasPermission(session, "export_data")) return NextResponse.json({ error: "لا تملك صلاحية التصدير" }, { status: 403 });
 
   const params = Object.fromEntries(new URL(request.url).searchParams) as DispenseFilterParams;
-  const { where, deletedView } = buildDispenseWhere(params, { allowedCompanyIds: await getAllowedCompanyIds(session), facilityId: null });
+  const { where, deletedView } = buildDispenseWhere(params, { allowedCompanyIds: await getPharmacyCompanyIds(session), facilityId: null });
   const rows = await prisma.pharmacyDispense.findMany({
     where, orderBy: { created_at: "asc" }, take: MAX_ROWS,
     select: {

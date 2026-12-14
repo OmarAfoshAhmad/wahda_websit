@@ -7,6 +7,8 @@ import { Card } from "@/components/ui";
 import prisma from "@/lib/prisma";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
 import { canAccessAdmin } from "@/lib/permissions";
+import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
+import { setPharmacyCompanyVisibility } from "@/app/actions/pharmacy-company-visibility";
 
 const CARD_COLORS = [
   { bg: "from-teal-50 to-teal-100/50", border: "border-teal-200", badge: "bg-teal-100 text-teal-700" },
@@ -35,7 +37,7 @@ export default async function PharmacyServicesPage() {
   };
 
   const companies = await prisma.insuranceCompany.findMany({
-    where: { deleted_at: null, is_active: true },
+    where: { id: { in: await getPharmacyCompanyIds(session) }, deleted_at: null, is_active: true },
     orderBy: { name: "asc" },
     include: {
       _count: {
@@ -139,6 +141,7 @@ export default async function PharmacyServicesPage() {
               if (pharmacyConfig?.chemical_enabled) categoryCeilings.push({ label: "كيميائي", value: pharmacyConfig.chemical_ceiling === null ? null : Number(pharmacyConfig.chemical_ceiling), coverage: pharmacyConfig.chemical_coverage_percent === null ? coverage : Number(pharmacyConfig.chemical_coverage_percent), frequency: pharmacyConfig.chemical_frequency_months ?? policy.frequency_months });
 
               return (
+                <div key={company.id} className="space-y-2">
                 <Link
                   key={company.id}
                   href={`/admin/pharmacy-services/${company.id}`}
@@ -193,6 +196,21 @@ export default async function PharmacyServicesPage() {
                     </span>
                   </div>
                 </Link>
+                {canAccessAdmin(session) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <span>{company.pharmacy_visible_to_facilities ? "متاحة للمرافق" : "قيد المراجعة · مخفية عن المرافق"}</span>
+                    {hasPermission(session, "manage_companies") && (
+                      <form action={setPharmacyCompanyVisibility}>
+                        <input type="hidden" name="companyId" value={company.id} />
+                        <input type="hidden" name="visible" value={String(!company.pharmacy_visible_to_facilities)} />
+                        <button className="rounded-md border px-3 py-1 font-bold">
+                          {company.pharmacy_visible_to_facilities ? "إخفاء عن المرافق" : "إتاحة للمرافق"}
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                )}
+                </div>
               );
             })}
           </div>

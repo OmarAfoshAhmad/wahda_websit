@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
 import { canAccessAdmin } from "@/lib/permissions";
-import { getAllowedCompanyIds } from "@/lib/company-scope";
+import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
 import { PrintButton } from "@/components/print-button";
 import { buildDispenseWhere, DISPENSE_CATEGORIES, type DispenseFilterParams } from "@/lib/pharmacy/dispense-filter";
 import { formatDateTripoli } from "@/lib/datetime";
@@ -18,7 +18,7 @@ export default async function PharmacyStatementPage({ searchParams }: { searchPa
   if (!hasPermission(session, "pharmacy_services") && !hasPermission(session, "view_pharmacy_beneficiaries")) redirect("/dashboard");
   const params = await searchParams;
   const staff = canAccessAdmin(session);
-  const { where, deletedView } = buildDispenseWhere(params, { allowedCompanyIds: await getAllowedCompanyIds(session), facilityId: staff ? null : session.id });
+  const { where, deletedView } = buildDispenseWhere(params, { allowedCompanyIds: await getPharmacyCompanyIds(session), facilityId: staff ? null : session.id });
 
   const [rows, sums, company] = await Promise.all([
     prisma.pharmacyDispense.findMany({

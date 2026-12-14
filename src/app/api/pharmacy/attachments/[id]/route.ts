@@ -3,7 +3,7 @@ import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { hasPermission, requireActiveFacilitySession } from "@/lib/session-guard";
-import { assertCompanyAccessForSession } from "@/lib/company-scope";
+import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { renderPdfPageWebp } from "@/lib/pharmacy/attachment-conversion";
 
@@ -33,7 +33,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   const companyId = attachment?.prescription?.company_id ?? attachment?.dispense?.company_id;
   if (!attachment || !companyId) return new NextResponse("Not found", { status: 404 });
   try {
-    await assertCompanyAccessForSession(session, companyId);
+    if (!(await getPharmacyCompanyIds(session)).includes(companyId)) return new NextResponse("Forbidden", { status: 403 });
   } catch {
     return new NextResponse("Forbidden", { status: 403 });
   }

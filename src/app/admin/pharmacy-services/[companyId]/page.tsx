@@ -6,6 +6,7 @@ import { PharmacyDeductionWorkspace } from "@/components/pharmacy/pharmacy-deduc
 import { PharmacyBeneficiariesPanel } from "@/components/pharmacy/pharmacy-beneficiaries-panel";
 import { PharmacyTransactionsSection } from "@/components/pharmacy/pharmacy-transactions-section";
 import { canAccessAdmin } from "@/lib/permissions";
+import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
 import prisma from "@/lib/prisma";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
 import { ACTIVE_DISPENSE_WHERE, type DispenseFilterParams } from "@/lib/pharmacy/dispense-filter";
@@ -24,6 +25,7 @@ export default async function PharmacyCompanyPage({ params, searchParams }: { pa
   if (!hasPermission(session, "pharmacy_services") && !hasPermission(session, "view_pharmacy_beneficiaries")) redirect("/dashboard");
 
   const { companyId } = await params;
+  if (!(await getPharmacyCompanyIds(session)).includes(companyId)) notFound();
   const sp = await searchParams;
   const staff = canAccessAdmin(session);
   const canDispense = hasPermission(session, "pharmacy_services");

@@ -4,7 +4,7 @@ import { Card } from "@/components/ui";
 import prisma from "@/lib/prisma";
 import type { Session } from "@/lib/auth";
 import { canAccessAdmin } from "@/lib/permissions";
-import { getAllowedCompanyIds } from "@/lib/company-scope";
+import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
 import { hasPermission } from "@/lib/session-guard";
 import { getTripoliDayWindow } from "@/lib/pharmacy/policy";
 import { buildDispenseWhere, DELETED_DISPENSE_WHERE, DISPENSE_CATEGORIES, dispenseFilterQuery, type DispenseFilterParams } from "@/lib/pharmacy/dispense-filter";
@@ -27,7 +27,7 @@ export async function PharmacyTransactionsSection({ session, params, basePath, h
   companies?: Array<{ id: string; name: string }>;
 }) {
   const staff = canAccessAdmin(session);
-  const allowedCompanyIds = await getAllowedCompanyIds(session);
+  const allowedCompanyIds = await getPharmacyCompanyIds(session);
   const { filtered, deletedView, where } = buildDispenseWhere(params, { allowedCompanyIds, facilityId: staff ? null : session.id });
   const page = Math.max(1, Number(params.page) || 1);
 

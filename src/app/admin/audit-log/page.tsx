@@ -150,6 +150,7 @@ const EXTRA_ACTION_LABELS: Record<string, string> = {
   PHARMACY_PROFILE_UPDATE: "تعديل بيانات صيدلية",
   PHARMACY_PROFILE_ONBOARDING: "إكمال بيانات صيدلية",
   PHARMACY_CHRONIC_UNLOCK: "إعادة تفعيل دواء مزمن",
+  PHARMACY_COMPANY_VISIBILITY: "تغيير إتاحة شركة للمرافق في الصيدلة",
   CHRONIC_DRUG_ADD: "إضافة دواء مزمن",
   CHRONIC_DRUG_EDIT: "تعديل دواء مزمن",
   CHRONIC_DRUG_STOP: "إيقاف دواء مزمن",

@@ -4,7 +4,7 @@ import { ArrowRight, Receipt } from "lucide-react";
 import { Shell } from "@/components/shell";
 import { PharmacyTransactionsSection } from "@/components/pharmacy/pharmacy-transactions-section";
 import prisma from "@/lib/prisma";
-import { getAllowedCompanyIds } from "@/lib/company-scope";
+import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
 import type { DispenseFilterParams } from "@/lib/pharmacy/dispense-filter";
 
@@ -20,7 +20,7 @@ export default async function PharmacyTransactionsPage({ searchParams }: { searc
     rest.set("tab", "transactions");
     redirect(`/admin/pharmacy-services/${params.company}?${rest}`);
   }
-  const companies = await prisma.insuranceCompany.findMany({ where: { id: { in: await getAllowedCompanyIds(session) } }, orderBy: { name: "asc" }, select: { id: true, name: true } });
+  const companies = await prisma.insuranceCompany.findMany({ where: { id: { in: await getPharmacyCompanyIds(session) } }, orderBy: { name: "asc" }, select: { id: true, name: true } });
 
   return (
     <Shell facilityName={session.name} session={session}>

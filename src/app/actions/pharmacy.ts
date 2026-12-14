@@ -8,7 +8,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { orderByIds, rankBeneficiaryIds } from "@/lib/beneficiary-search";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
-import { assertCompanyAccessForSession } from "@/lib/company-scope";
+import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
 import { canAccessAdmin } from "@/lib/permissions";
 import { calculatePharmacyDispense } from "@/lib/pharmacy/calculation";
 import { ACTIVE_DISPENSE, getChronicDrugStatuses, getPharmacyConsumption, getPharmacyUsage, loadPharmacyPolicy } from "@/lib/pharmacy/summary";
@@ -48,7 +48,7 @@ async function requirePharmacySession(companyId: string | null, mode: "read" | "
   if (!allowed) return { error: "غير مصرح" } as const;
   if (companyId) {
     try {
-      await assertCompanyAccessForSession(session, companyId);
+      if (!(await getPharmacyCompanyIds(session)).includes(companyId)) return { error: "لا تملك صلاحية الوصول إلى هذه الشركة" } as const;
     } catch {
       return { error: "لا تملك صلاحية الوصول إلى هذه الشركة" } as const;
     }
@@ -460,6 +460,13 @@ async function recordPharmacyDispense(tx: Tx, input: {
   manualNote?: string;
 }) {
   const facilityId = input.facilityId ?? input.session.id;
+  if (!canAccessAdmin(input.session)) {
+    const company = await tx.insuranceCompany.findFirst({
+      where: { id: input.companyId, pharmacy_visible_to_facilities: true },
+      select: { id: true },
+    });
+    if (!company) throw new PharmacyRuleError("الشركة غير متاحة للمرافق في قسم الصيدلة");
+  }
   if (input.category === "CHEMICAL") {
     const beneficiary = await tx.beneficiary.findFirst({ where: { id: input.beneficiaryId, company_id: input.companyId, deleted_at: null }, select: { chemical_enabled: true } });
     if (!beneficiary?.chemical_enabled) throw new PharmacyRuleError("الكيميائي موقوف لهذا المستفيد");

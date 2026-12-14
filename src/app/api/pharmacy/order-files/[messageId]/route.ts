@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getBeneficiarySessionFromRequest } from "@/lib/beneficiary-auth";
 import { hasPermission, requireActiveFacilitySession } from "@/lib/session-guard";
+import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
 
 const STORAGE_ROOT = path.join(/* turbopackIgnore: true */ process.cwd(), "storage", "pharmacy-prescriptions");
 
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ mess
   const { messageId } = await params;
   const message = await prisma.pharmacyOrderMessage.findUnique({
     where: { id: messageId },
-    select: { file_name: true, mime_type: true, storage_path: true, order: { select: { beneficiary_id: true, facility_id: true } } },
+    select: { file_name: true, mime_type: true, storage_path: true, order: { select: { beneficiary_id: true, facility_id: true, company_id: true } } },
   });
   if (!message?.storage_path) return new NextResponse("Not found", { status: 404 });
 
@@ -20,7 +21,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ mess
   let allowed = beneficiary?.id === message.order.beneficiary_id;
   if (!allowed) {
     const facility = await requireActiveFacilitySession();
-    allowed = Boolean(facility && hasPermission(facility, "pharmacy_services") && facility.id === message.order.facility_id);
+    allowed = Boolean(facility && hasPermission(facility, "pharmacy_services") && facility.id === message.order.facility_id
+      && (await getPharmacyCompanyIds(facility)).includes(message.order.company_id));
   }
   if (!allowed) return new NextResponse("Forbidden", { status: 403 });
 

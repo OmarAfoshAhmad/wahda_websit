@@ -9,6 +9,7 @@ datasource db {
 }
 
 model InsuranceCompany {
+  pharmacy_visible_to_facilities Boolean @default(true)
   id                     String                 @id @default(cuid())
   name                   String
   code                   String                 @unique

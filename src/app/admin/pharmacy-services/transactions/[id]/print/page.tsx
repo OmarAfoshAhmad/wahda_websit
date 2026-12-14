@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
-import { assertCompanyAccessForSession } from "@/lib/company-scope";
+import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
 import { canAccessAdmin } from "@/lib/permissions";
 import { PrintButton } from "@/components/print-button";
 import { readFile } from "node:fs/promises";
@@ -43,13 +43,7 @@ export default async function PharmacyInvoicePrintPage({ params }: { params: Pro
   if (!dispense) notFound();
   const staff = canAccessAdmin(session);
   if (!staff && dispense.facility_id !== session.id) notFound();
-  if (staff) {
-    try {
-      await assertCompanyAccessForSession(session, dispense.company_id);
-    } catch {
-      notFound();
-    }
-  }
+  if (!(await getPharmacyCompanyIds(session)).includes(dispense.company_id)) notFound();
 
   const cancelled = dispense.status === "CANCELLED" || dispense.transaction.is_cancelled;
   // PDF متعدد الصفحات: كل صفحة تُعرض صورةً داخل الفاتورة، فتُطبع الفاتورة ومرفقاتها ملفًا واحدًا.
