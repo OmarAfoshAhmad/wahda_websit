@@ -419,6 +419,11 @@ export async function reservePharmacyPrescriptionItems(prescriptionId: string, s
 
 class PharmacyRuleError extends Error {}
 
+async function releasePrescriptionSlots(tx: Tx, prescriptionId: string, ids: string[]) {
+  await tx.pharmacyPrescriptionItem.updateMany({ where: { id: { in: ids } }, data: { status: "AVAILABLE", dispensed_by_facility_id: null, dispensed_at: null } });
+  await tx.pharmacyPrescription.updateMany({ where: { id: prescriptionId, status: "COMPLETED" }, data: { status: "OPEN", completed_at: null } });
+}
+
 /**
  * يحرر بنود الوصفة التي صُرفت بحركة أُلغيت: يعيدها متاحة ويفك ربط بنود الصرف القديمة بها
  * (القيود الفريدة على prescription_item_id و(prescription_id, sequence) تمنع إعادة الصرف بدون ذلك).
@@ -436,8 +441,7 @@ async function releaseCancelledSlots(tx: Tx, prescriptionId: string, sequences?:
   if (stale.length === 0) return 0;
   const ids = stale.map((slot) => slot.id);
   await tx.pharmacyDispenseItem.updateMany({ where: { prescription_item_id: { in: ids } }, data: { prescription_item_id: null, prescription_id: null } });
-  await tx.pharmacyPrescriptionItem.updateMany({ where: { id: { in: ids } }, data: { status: "AVAILABLE", dispensed_by_facility_id: null, dispensed_at: null } });
-  await tx.pharmacyPrescription.updateMany({ where: { id: prescriptionId, status: "COMPLETED" }, data: { status: "OPEN", completed_at: null } });
+  await releasePrescriptionSlots(tx, prescriptionId, ids);
   return ids.length;
 }
 
@@ -842,26 +846,54 @@ export async function unlockChronicDrug(chronicDrugId: string, reason: string) {
  * تعديل صرف قائم في مكانه (بدون حذف ولا إعادة رفع المرفقات): أسعار البنود تُعاد بحسب
  * سياسة الشركة الحالية، ويُحسب السقف باستبعاد هذا الصرف نفسه. save=false معاينة فقط.
  */
-export async function editPharmacyDispense(dispenseId: string, prices: Array<{ sequence: number; price: number }>, save: boolean) {
-  const dispense = await prisma.pharmacyDispense.findUnique({
+export async function editPharmacyDispense(
+  dispenseId: string,
+  prices: Array<{ sequence: number; price: number }>,
+  save: boolean,
+  cancelledSequences: number[] = [],
+) {
+  const target = await prisma.pharmacyDispense.findUnique({
     where: { id: dispenseId },
-    select: { id: true, company_id: true, facility_id: true, beneficiary_id: true, created_at: true, status: true, medicine_category: true, gross_total: true, company_total: true, patient_total: true, transaction_id: true, transaction: { select: { is_cancelled: true } } },
+    select: { company_id: true, facility_id: true, beneficiary_id: true, created_at: true, transaction_id: true },
   });
-  if (!dispense) return { error: "الصرف غير موجود" };
-  const access = await requirePharmacySession(dispense.company_id, "write");
+  if (!target) return { error: "الصرف غير موجود" };
+  const access = await requirePharmacySession(target.company_id, "write");
   if ("error" in access) return { error: access.error };
   const { session } = access;
   const today = getTripoliDayWindow(new Date());
-  const ownSameDay = dispense.facility_id === session.id && dispense.created_at >= today.start && dispense.created_at < today.end;
+  const ownSameDay = target.facility_id === session.id && target.created_at >= today.start && target.created_at < today.end;
   if (!hasPermission(session, "cancel_transactions") && !ownSameDay) return { error: "تعديل الصرف بعد يومه يتطلب صلاحية إلغاء الحركات" };
-  if (dispense.status === "CANCELLED" || dispense.transaction.is_cancelled) return { error: "لا يمكن تعديل صرف محذوف" };
+  if (!Array.isArray(cancelledSequences) || cancelledSequences.some((sequence) => !Number.isSafeInteger(sequence) || sequence < 1)) {
+    return { error: "رقم بند غير صالح" };
+  }
+  const cancelled = new Set(cancelledSequences);
+  if (cancelled.size && !hasPermission(session, "cancel_pharmacy_dispense_item")) {
+    return { error: "إلغاء بند من فاتورة صيدلية يتطلب صلاحية مستقلة" };
+  }
 
   try {
     return await prisma.$transaction(async (tx) => {
-      await lockBeneficiary(tx, dispense.beneficiary_id);
-      const items = await tx.pharmacyDispenseItem.findMany({ where: { dispense_id: dispense.id }, orderBy: { sequence: "asc" }, select: { id: true, sequence: true, drug_id: true, price: true } });
+      // الإلغاء الكامل يقفل الحركة المالية ثم المستفيد بالترتيب نفسه.
+      await tx.$queryRaw`SELECT "id" FROM "Transaction" WHERE "id" = ${target.transaction_id} FOR UPDATE`;
+      await lockBeneficiary(tx, target.beneficiary_id);
+      const dispense = await tx.pharmacyDispense.findUnique({
+        where: { id: dispenseId },
+        select: { id: true, company_id: true, beneficiary_id: true, created_at: true, status: true, medicine_category: true, gross_total: true, company_total: true, patient_total: true, transaction_id: true, prescription_id: true, transaction: { select: { is_cancelled: true } } },
+      });
+      if (!dispense) throw new PharmacyRuleError("الصرف غير موجود");
+      if (dispense.status === "CANCELLED" || dispense.transaction.is_cancelled) throw new PharmacyRuleError("لا يمكن تعديل صرف محذوف");
+      const items = await tx.pharmacyDispenseItem.findMany({
+        where: { dispense_id: dispense.id },
+        orderBy: { sequence: "asc" },
+        select: { id: true, sequence: true, drug_id: true, prescription_item_id: true, price: true, company_share: true, patient_share: true },
+      });
+      const removedItems = items.filter((item) => cancelled.has(item.sequence));
+      if (removedItems.length !== cancelled.size) throw new PharmacyRuleError("تغيّرت بنود الفاتورة. أعد فتح نافذة التعديل");
+      if (removedItems.length && removedItems.length === items.length) {
+        throw new PharmacyRuleError("يجب إبقاء بند واحد على الأقل في الفاتورة");
+      }
       const priceOf = new Map(prices.map((line) => [Number(line.sequence), Number(line.price)]));
-      const lines = items.map((item) => ({ sequence: item.sequence, drugId: item.drug_id, price: priceOf.get(item.sequence) ?? Number(item.price) }));
+      const lines = items.filter((item) => !cancelled.has(item.sequence)).map((item) => ({ sequence: item.sequence, drugId: item.drug_id, price: priceOf.get(item.sequence) ?? Number(item.price) }));
       if (lines.some((line) => !Number.isFinite(line.price) || line.price <= 0 || line.price > 1_000_000)) throw new PharmacyRuleError("أدخل سعرًا صحيحًا أكبر من صفر لكل بند");
 
       const policy = await loadPharmacyPolicy(tx, dispense.company_id);
@@ -891,11 +923,18 @@ export async function editPharmacyDispense(dispenseId: string, prices: Array<{ s
       };
       if (!save) return result;
 
+      if (removedItems.length) {
+        await tx.pharmacyDispenseItem.deleteMany({ where: { id: { in: removedItems.map((item) => item.id) } } });
+        const slotIds = removedItems.flatMap((item) => item.prescription_item_id ? [item.prescription_item_id] : []);
+        if (dispense.prescription_id && slotIds.length) {
+          await releasePrescriptionSlots(tx, dispense.prescription_id, slotIds);
+        }
+      }
       const idBySequence = new Map(items.map((item) => [item.sequence, item.id]));
       for (const item of calculation.items) {
         await tx.pharmacyDispenseItem.update({ where: { id: idBySequence.get(item.sequence)! }, data: { price: item.price, coverage_percent: item.coveragePercent, company_share: item.companyShare, patient_share: item.patientShare } });
       }
-      await tx.pharmacyDispense.update({ where: { id: dispense.id }, data: { gross_total: calculation.grossTotal, company_total: calculation.companyTotal, patient_total: calculation.patientTotal } });
+      await tx.pharmacyDispense.update({ where: { id: dispense.id }, data: { item_count: calculation.itemCount, gross_total: calculation.grossTotal, company_total: calculation.companyTotal, patient_total: calculation.patientTotal } });
       await tx.transaction.update({
         where: { id: dispense.transaction_id },
         data: {
@@ -907,7 +946,16 @@ export async function editPharmacyDispense(dispenseId: string, prices: Array<{ s
           policy_snapshot: JSON.parse(JSON.stringify({ policy, resolved })),
         },
       });
-      await tx.auditLog.create({ data: { facility_id: session.id, user: session.username, action: "PHARMACY_DISPENSE_EDIT", metadata: { dispense_id: dispense.id, transaction_id: dispense.transaction_id, before: result.before, after: result.after } } });
+      await tx.auditLog.create({ data: {
+        facility_id: session.id, user: session.username, action: "PHARMACY_DISPENSE_EDIT",
+        metadata: {
+          dispense_id: dispense.id, transaction_id: dispense.transaction_id, before: result.before, after: result.after,
+          cancelled_items: removedItems.map((item) => ({
+            id: item.id, sequence: item.sequence, drug_id: item.drug_id, prescription_item_id: item.prescription_item_id,
+            price: item.price.toFixed(2), company_share: item.company_share.toFixed(2), patient_share: item.patient_share.toFixed(2),
+          })),
+        },
+      } });
       return result;
     });
   } catch (error) {

@@ -36,6 +36,7 @@ export type ManagerPermissions = {
   equestrian_services: boolean; // صلاحية خدمات الفروسية
   view_equestrian_beneficiaries: boolean; // عرض مستفيدي الفروسية
   pharmacy_services: boolean; // صلاحية خدمات الصيدلية
+  cancel_pharmacy_dispense_item: boolean;
   view_pharmacy_beneficiaries: boolean; // عرض مستفيدي الصيدلية
   manage_pharmacy_chronic: boolean; // إضافة وتعديل الأدوية المزمنة (استيراد، إضافة، تعديل، إعادة تفعيل)
   delete_pharmacy_chronic: boolean; // حذف (إيقاف) الأدوية المزمنة وإعادتها

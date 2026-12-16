@@ -7,6 +7,7 @@ import {
   createPharmacyPrescription,
   dispenseChronicDrugs,
   dispensePharmacyPrescriptionItems,
+  editPharmacyDispense,
   getPharmacyBeneficiaryWorkspace,
   reservePharmacyPrescriptionItems,
 } from "@/app/actions/pharmacy";
@@ -19,13 +20,16 @@ import { calculateBeneficiaryBalance } from "@/lib/tx-balance-guard";
  * إلغاء الوصفة غير المستخدمة، سقف الفئة (ومع الصرف المتزامن)، الإلغاء وإعادة الصرف، والمزمن كل 28 يومًا.
  */
 
-const sessionState = vi.hoisted(() => ({ session: {} as Record<string, unknown> }));
+const sessionState = vi.hoisted(() => ({ session: {} as Record<string, unknown>, canCancelItems: false }));
 vi.mock("@/lib/session-guard", () => ({
   getSessionWithFreshPermissions: vi.fn(async () => sessionState.session),
   requireActiveFacilitySession: vi.fn(async () => sessionState.session),
-  hasPermission: vi.fn(() => true),
+  hasPermission: vi.fn((_session, key: string) => key !== "cancel_pharmacy_dispense_item" || sessionState.canCancelItems),
 }));
-vi.mock("@/lib/company-scope", () => ({ assertCompanyAccessForSession: vi.fn(async () => undefined) }));
+vi.mock("@/lib/company-scope", () => ({
+  assertCompanyAccessForSession: vi.fn(async () => undefined),
+  getAllowedCompanyIds: vi.fn(async () => [companyId]),
+}));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: vi.fn(async () => null) }));
 vi.mock("@/lib/sse-notifications", () => ({ emitNotification: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
@@ -232,6 +236,38 @@ describe("pharmacy limits against a real database", () => {
     expect(Number(stored.remaining_balance)).toBe(0);
     expect(Number(stored.remaining_balance)).toBe((await calculateBeneficiaryBalance(prisma, id)).remaining_balance);
     expect(await prisma.transaction.count({ where: { beneficiary_id: id, type: "PHARMACY" } })).toBeGreaterThan(0);
+  });
+
+  it("requires permission for partial invoice cancellation and releases only the removed prescription slot", async () => {
+    const id = await newBeneficiary("إلغاء بند من الفاتورة");
+    const rx = await openPrescription(id);
+    const first = await dispensePharmacyPrescriptionItems({ prescriptionId: rx, items: [{ sequence: 1, price: 60 }, { sequence: 2, price: 30 }], idempotencyKey: key() });
+    expect(first.error).toBeUndefined();
+    const dispenseId = first.dispenseId!;
+    await expect(editPharmacyDispense(dispenseId, [], true, [1])).resolves.toMatchObject({ error: expect.stringContaining("صلاحية مستقلة") });
+
+    sessionState.canCancelItems = true;
+    try {
+      const totals = { gross: 30, company: 24, patient: 6 };
+      await expect(editPharmacyDispense(dispenseId, [{ sequence: 1, price: 0 }], false, [1])).resolves.toMatchObject({ after: totals });
+      expect(await prisma.pharmacyDispenseItem.count({ where: { dispense_id: dispenseId } })).toBe(2);
+      await expect(editPharmacyDispense(dispenseId, [], true, [1, 2])).resolves.toMatchObject({ error: expect.stringContaining("بند واحد على الأقل") });
+      await expect(editPharmacyDispense(dispenseId, [], true, [1])).resolves.toMatchObject({ after: totals });
+
+      const saved = await prisma.pharmacyDispense.findUniqueOrThrow({ where: { id: dispenseId }, include: { items: true, transaction: true } });
+      expect(saved.item_count).toBe(1);
+      expect(saved.items.map((item) => item.sequence)).toEqual([2]);
+      expect(Number(saved.gross_total)).toBe(30);
+      expect(Number(saved.transaction.amount)).toBe(30);
+      expect(Number(saved.transaction.actual_company_share)).toBe(24);
+      expect(Number(saved.transaction.ceiling_consumed)).toBe(30);
+      expect(saved.transaction.is_cancelled).toBe(false);
+      const slots = await prisma.pharmacyPrescriptionItem.findMany({ where: { prescription_id: rx }, orderBy: { sequence: "asc" } });
+      expect(slots.map((slot) => slot.status)).toEqual(["AVAILABLE", "DISPENSED"]);
+      await expect(dispensePharmacyPrescriptionItems({ prescriptionId: rx, items: [{ sequence: 1, price: 70 }], idempotencyKey: key() })).resolves.toMatchObject({ success: true });
+    } finally {
+      sessionState.canCancelItems = false;
+    }
   });
 
   it("never exceeds the ceiling under concurrent dispenses from two prescriptions", async () => {

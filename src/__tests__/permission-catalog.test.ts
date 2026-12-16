@@ -92,6 +92,15 @@ describe("permission-catalog", () => {
     expect(employeeFull.cash_claim).toBe(true);
     expect(employeeFull.view_transactions).toBe(true);
   });
+
+  it("requires an explicit grant for facility invoice item cancellation", () => {
+    const key = "cancel_pharmacy_dispense_item";
+    expect(getAllowedPermissionKeysForRole("FACILITY")).toContain(key);
+    expect(getDefaultPermissionsForRole("FACILITY")[key]).toBe(false);
+    expect(getPermissionPreset("full_access", "FACILITY")[key]).toBe(false);
+    expect(normalizeManagerPermissionsForRole("FACILITY", { pharmacy_services: true, cancel_transactions: true })[key]).toBe(false);
+    expect(normalizeManagerPermissionsForRole("FACILITY", { [key]: true })[key]).toBe(true);
+  });
 });
 
 describe("hasPermission", () => {

@@ -4,7 +4,7 @@ const state = vi.hoisted(() => ({
   prescription: vi.fn(),
 }));
 vi.mock("@/lib/session-guard", () => ({ getSessionWithFreshPermissions: vi.fn(async () => ({ id: "pharmacy", username: "pharmacy" })), hasPermission: vi.fn(() => true) }));
-vi.mock("@/lib/company-scope", () => ({ assertCompanyAccessForSession: vi.fn() }));
+vi.mock("@/lib/pharmacy/company-access", () => ({ getPharmacyCompanyIds: vi.fn(async () => ["company"]) }));
 vi.mock("@/lib/pharmacy/summary", () => ({
   ACTIVE_DISPENSE: {},
   loadPharmacyPolicy: vi.fn(async () => ({ ceiling_amount: null, coverage_percent: 100, pharmacy_config: { chemical_enabled: state.companyEnabled, chemical_ceiling: null, chemical_daily_limit: 2, policy_year_start_month: 1 } })),

@@ -43,8 +43,9 @@ const TD = "px-4 py-3.5 align-middle";
 const ICON = "inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors disabled:opacity-50";
 
 /** جدول حركات الصيدلية: أعمدة مستقلة، تحديد متعدد، حذف ناعم، ومن «المحذوفة» استعادة أو حذف نهائي. */
-export function DispenseTable({ rows, deletedView, canRestore, canDeletePermanently, page, totalPages, total, prevHref, nextHref, printHref, exportHref, showCompany }: {
+export function DispenseTable({ rows, deletedView, canRestore, canCancelItems, canDeletePermanently, page, totalPages, total, prevHref, nextHref, printHref, exportHref, showCompany }: {
   rows: DispenseRowData[]; deletedView: boolean; canRestore: boolean; canDeletePermanently: boolean;
+  canCancelItems: boolean;
   page: number; totalPages: number; total: number; prevHref: string | null; nextHref: string | null;
   printHref: string; exportHref: string | null; showCompany: boolean;
 }) {
@@ -220,7 +221,7 @@ export function DispenseTable({ rows, deletedView, canRestore, canDeletePermanen
         </div>
       )}
 
-      {editing && <EditDispenseModal row={editing} onClose={() => setEditing(null)} onSaved={(text) => { setEditing(null); setNotice(text); router.refresh(); }} />}
+      {editing && <EditDispenseModal row={editing} canCancelItems={canCancelItems} onClose={(saved) => { setEditing(null); if (saved) router.refresh(); }} onSaved={(text) => { setEditing(null); setNotice(text); router.refresh(); }} />}
 
       {pendingAction && (
         <ConfirmationModal
@@ -242,21 +243,28 @@ export function DispenseTable({ rows, deletedView, canRestore, canDeletePermanen
 type EditPreview = { coveragePercent: number; before: { gross: number; company: number; patient: number }; after: { gross: number; company: number; patient: number }; items: Array<{ sequence: number; price: number; company: number; patient: number }> };
 
 /** تعديل أسعار صرف قائم: يُعاد التوزيع بحسب السياسة الحالية ويُعرض قبل الحفظ، والمرفقات لا تُمس. */
-function EditDispenseModal({ row, onClose, onSaved }: { row: DispenseRowData; onClose: () => void; onSaved: (text: string) => void }) {
+function EditDispenseModal({ row, canCancelItems, onClose, onSaved }: { row: DispenseRowData; canCancelItems: boolean; onClose: (saved: boolean) => void; onSaved: (text: string) => void }) {
   const [prices, setPrices] = useState<Record<number, string>>(() => Object.fromEntries(row.items.map((item) => [item.sequence, String(item.price)])));
+  const [cancelled, setCancelled] = useState<number[]>([]);
   const [preview, setPreview] = useState<EditPreview | null>(null);
+  const [savedEdit, setSavedEdit] = useState<EditPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, startBusy] = useTransition();
   const [files, setFiles] = useState<{ INSURANCE_CARD?: File; PRESCRIPTION?: File }>({});
-  const lines = () => row.items.map((item) => ({ sequence: item.sequence, price: Number(prices[item.sequence]) }));
+  const activeCount = row.items.length - cancelled.length;
 
-  const call = (save: boolean) => startBusy(async () => {
+  const call = (save: boolean, selection = cancelled) => startBusy(async () => {
     setError(null);
-    const result = await editPharmacyDispense(row.id, lines(), save);
-    if ("error" in result && result.error) { setError(result.error); return; }
-    if (!("after" in result) || !result.after) return;
-    setPreview(result as EditPreview);
-    if (!save) return;
+    let result = savedEdit;
+    if (!result) {
+      const response = await editPharmacyDispense(row.id, row.items.map((item) => ({ sequence: item.sequence, price: Number(prices[item.sequence]) })), save, selection);
+      if ("error" in response && response.error) { setError(response.error); return; }
+      if (!("after" in response) || !response.after) return;
+      setPreview(response);
+      if (!save) return;
+      setSavedEdit(response);
+      result = response;
+    }
     const replaced: string[] = [];
     for (const kind of ["INSURANCE_CARD", "PRESCRIPTION"] as const) {
       const file = files[kind];
@@ -266,7 +274,8 @@ function EditDispenseModal({ row, onClose, onSaved }: { row: DispenseRowData; on
       formData.set("kind", kind);
       formData.set("file", file);
       const uploaded = await replacePharmacyDispenseAttachment(formData);
-      if ("error" in uploaded && uploaded.error) { setError(`حُفظت الأسعار، لكن تعذر رفع ${kind === "INSURANCE_CARD" ? "البطاقة" : "الوصفة"}: ${uploaded.error}`); return; }
+      if ("error" in uploaded && uploaded.error) { setError(`حُفظ تعديل الفاتورة، لكن تعذر رفع ${kind === "INSURANCE_CARD" ? "البطاقة" : "الوصفة"}: ${uploaded.error}`); return; }
+      setFiles((current) => ({ ...current, [kind]: undefined }));
       replaced.push(kind === "INSURANCE_CARD" ? "البطاقة" : "الوصفة");
     }
     onSaved((replaced.length ? `استُبدلت صورة ${replaced.join(" و")}. ` : "") + `عُدّل صرف ${row.beneficiary}: الإجمالي ${money(result.after.gross)}، على الشركة ${money(result.after.company)}، على المستفيد ${money(result.after.patient)}`);
@@ -276,6 +285,13 @@ function EditDispenseModal({ row, onClose, onSaved }: { row: DispenseRowData; on
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { call(false); }, []);
 
+  const toggleCancellation = (sequence: number) => {
+    const next = cancelled.includes(sequence) ? cancelled.filter((id) => id !== sequence) : [...cancelled, sequence];
+    setCancelled(next);
+    setPreview(null);
+    call(false, next);
+  };
+
   const shareOf = (sequence: number) => preview?.items.find((item) => item.sequence === sequence);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="تعديل الصرف">
@@ -283,21 +299,42 @@ function EditDispenseModal({ row, onClose, onSaved }: { row: DispenseRowData; on
         <h3 className="text-lg font-black">تعديل صرف — {row.beneficiary}</h3>
         <p className="mt-1 text-xs text-slate-500">التوزيع يُحسب بسياسة الشركة الحالية{preview ? ` (تغطية ${preview.coveragePercent}%)` : ""}.</p>
         <table className="mt-4 w-full text-sm">
-          <thead className="text-xs text-slate-500"><tr><th className="py-1 text-start">البند</th><th className="py-1 text-start">السعر</th><th className="py-1 text-end">على الشركة</th><th className="py-1 text-end">على المستفيد</th></tr></thead>
+          <thead className="text-xs text-slate-500"><tr><th className="py-1 text-start">البند</th><th className="py-1 text-start">السعر</th><th className="py-1 text-end">على الشركة</th><th className="py-1 text-end">على المستفيد</th>{canCancelItems && <th className="py-1 text-end">الإجراء</th>}</tr></thead>
           <tbody>
             {row.items.map((item) => {
               const share = shareOf(item.sequence);
+              const isCancelled = cancelled.includes(item.sequence);
               return (
                 <tr key={item.sequence} className="border-t border-slate-100 dark:border-slate-800">
-                  <td className="py-2">{item.label}</td>
-                  <td className="py-2"><input type="number" min="0" step="0.01" dir="ltr" value={prices[item.sequence]} onChange={(event) => setPrices((current) => ({ ...current, [item.sequence]: event.target.value }))} onBlur={() => call(false)} className="h-9 w-28 rounded-md border border-slate-300 px-2 tabular-nums dark:border-slate-700 dark:bg-slate-800" aria-label={`سعر ${item.label}`} /></td>
-                  <td className="py-2 text-end tabular-nums text-teal-700">{share ? money(share.company) : "…"}</td>
-                  <td className="py-2 text-end tabular-nums">{share ? money(share.patient) : "…"}</td>
+                  <td className={`py-2 ${isCancelled ? "text-slate-500 line-through" : ""}`}>{item.label}</td>
+                  <td className="py-2">
+                    <input
+                      type="number" min="0.01" step="0.01" dir="ltr" value={prices[item.sequence]}
+                      disabled={busy || isCancelled || Boolean(savedEdit)}
+                      onChange={(event) => setPrices((current) => ({ ...current, [item.sequence]: event.target.value }))}
+                      onBlur={(event) => {
+                        const next = event.relatedTarget;
+                        if (!busy && !savedEdit && !next?.matches("button, input")) call(false);
+                      }}
+                      className="h-9 w-full max-w-28 rounded-md border border-slate-300 px-2 tabular-nums disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800"
+                      aria-label={`سعر ${item.label}`}
+                    />
+                  </td>
+                  <td className="py-2 text-end tabular-nums text-teal-700">{isCancelled ? "—" : share ? money(share.company) : "…"}</td>
+                  <td className="py-2 text-end tabular-nums">{isCancelled ? "—" : share ? money(share.patient) : "…"}</td>
+                  {canCancelItems && (
+                    <td className="py-2 text-end">
+                      <button type="button" onClick={() => toggleCancellation(item.sequence)} disabled={busy || Boolean(savedEdit) || (!isCancelled && activeCount <= 1)} aria-label={`${isCancelled ? "تراجع عن إلغاء" : "إلغاء بند"} ${item.label}`} className={`text-xs font-bold hover:underline disabled:cursor-not-allowed disabled:opacity-50 ${isCancelled ? "text-teal-700 dark:text-teal-300" : "text-rose-700 dark:text-rose-300"}`}>
+                        {isCancelled ? "تراجع" : "إلغاء البند"}
+                      </button>
+                    </td>
+                  )}
                 </tr>
               );
             })}
           </tbody>
         </table>
+        {canCancelItems && activeCount <= 1 && <p className="mt-2 text-xs text-slate-500">يجب إبقاء بند واحد على الأقل في الفاتورة.</p>}
         {preview && (
           <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
             {([["الإجمالي", "gross"], ["على الشركة", "company"], ["على المستفيد", "patient"]] as const).map(([label, key]) => (
@@ -319,7 +356,7 @@ function EditDispenseModal({ row, onClose, onSaved }: { row: DispenseRowData; on
                 {current ? <a href={`/api/pharmacy/attachments/${current.id}`} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-teal-700 hover:underline">عرض الحالية</a> : <p className="mt-1 text-slate-400">لا توجد</p>}
                 <label className="mt-2 block cursor-pointer rounded-md bg-slate-100 px-2 py-1.5 text-center font-bold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200">
                   {files[kind] ? `سيُستبدل بـ: ${files[kind]!.name}` : current ? "استبدال" : "رفع"}
-                  <input type="file" accept="image/*,application/pdf" className="hidden" onChange={(event) => { const picked = event.target.files?.[0]; setFiles((prev) => ({ ...prev, [kind]: picked })); }} />
+                  <input type="file" accept="image/*,application/pdf" className="hidden" disabled={busy} onChange={(event) => { const picked = event.target.files?.[0]; setFiles((prev) => ({ ...prev, [kind]: picked })); }} />
                 </label>
               </div>
             );
@@ -327,9 +364,9 @@ function EditDispenseModal({ row, onClose, onSaved }: { row: DispenseRowData; on
         </div>
         {error && <p className="mt-3 rounded-md bg-red-50 p-2 text-sm font-bold text-red-700">{error}</p>}
         <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="h-10 rounded-lg border border-slate-200 px-4 text-sm font-bold dark:border-slate-700">إلغاء</button>
-          <button type="button" onClick={() => call(false)} disabled={busy} className="h-10 rounded-lg border border-teal-200 px-4 text-sm font-bold text-teal-700 disabled:opacity-50">إعادة الحساب</button>
-          <button type="button" onClick={() => call(true)} disabled={busy || !preview} className="h-10 rounded-lg bg-teal-600 px-5 text-sm font-black text-white hover:bg-teal-700 disabled:opacity-50">{busy ? "جارٍ..." : "حفظ التعديل"}</button>
+          <button type="button" onClick={() => onClose(Boolean(savedEdit))} disabled={busy} className="h-10 rounded-lg border border-slate-200 px-4 text-sm font-bold disabled:opacity-50 dark:border-slate-700">{savedEdit ? "إغلاق" : "إلغاء"}</button>
+          <button type="button" onClick={() => call(false)} disabled={busy || Boolean(savedEdit)} className="h-10 rounded-lg border border-teal-200 px-4 text-sm font-bold text-teal-700 disabled:opacity-50">إعادة الحساب</button>
+          <button type="button" onClick={() => call(true)} disabled={busy || !preview} className="h-10 rounded-lg bg-teal-600 px-5 text-sm font-black text-white hover:bg-teal-700 disabled:opacity-50">{busy ? "جارٍ..." : savedEdit ? "إعادة رفع المرفقات" : "حفظ التعديل"}</button>
         </div>
       </div>
     </div>

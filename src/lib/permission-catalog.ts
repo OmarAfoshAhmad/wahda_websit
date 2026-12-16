@@ -65,6 +65,7 @@ export const PERMISSION_DEFINITIONS: ReadonlyArray<PermissionDefinition> = [
   { key: "equestrian_services", label: "صلاحية خدمات الفروسية (خصم، حركات، كشف)", group: "equestrian" },
   { key: "view_equestrian_beneficiaries", label: "عرض مستفيدي خدمات الفروسية", group: "equestrian" },
   { key: "pharmacy_services", label: "صلاحية خدمات الصيدلية (صرف، حركات، كشف)", group: "pharmacy" },
+  { key: "cancel_pharmacy_dispense_item", label: "إلغاء بند من فاتورة صيدلية", group: "pharmacy" },
   { key: "view_pharmacy_beneficiaries", label: "عرض مستفيدي خدمات الصيدلية", group: "pharmacy" },
   { key: "manage_pharmacy_chronic", label: "إدارة الأدوية المزمنة (استيراد، إضافة، تعديل، صرف مبكر)", group: "pharmacy" },
   { key: "delete_pharmacy_chronic", label: "حذف (إيقاف) الأدوية المزمنة للمستفيدين وإعادتها", group: "pharmacy" },
@@ -153,6 +154,7 @@ const FACILITY_ALLOWED_PERMISSION_KEYS = [
   "equestrian_services",
   "view_equestrian_beneficiaries",
   "pharmacy_services",
+  "cancel_pharmacy_dispense_item",
   "view_pharmacy_beneficiaries",
 ] as const satisfies ReadonlyArray<PermissionKey>;
 
@@ -370,7 +372,7 @@ export function getPermissionPreset(
 ): ManagerPermissions {
   const rawPreset =
     presetId === "full_access"
-      ? getAllPermissionsEnabled()
+      ? { ...getAllPermissionsEnabled(), cancel_pharmacy_dispense_item: role !== "FACILITY" }
       : presetId === "manager_basic"
         ? getDefaultPermissionsForRole("MANAGER")
         : presetId === "employee_cash"

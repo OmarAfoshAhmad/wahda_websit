@@ -139,6 +139,7 @@ export async function PharmacyTransactionsSection({ session, params, basePath, h
       <DispenseTable
         deletedView={deletedView}
         canRestore={canCancelAny}
+        canCancelItems={hasPermission(session, "cancel_pharmacy_dispense_item")}
         canDeletePermanently={hasPermission(session, "delete_transaction")}
         page={page}
         totalPages={totalPages}
