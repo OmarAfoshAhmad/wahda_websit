@@ -17,6 +17,7 @@ import Link from "next/link";
 import { FileInput, PlusCircle } from "lucide-react";
 import { formatDateTripoli, formatTimeTripoli, getStartOfDayTripoli, getEndOfDayTripoli } from "@/lib/datetime";
 import { getFacilityTypeLabel, type FacilityType } from "@/lib/facility-type";
+import { getBaseBalanceAfterTransactions } from "@/lib/ledger-balance";
 
 type TransactionRow = {
   id: string;
@@ -391,34 +392,7 @@ export default async function TransactionsPage({
     ? [focusedRow, ...transactionRowsBase.filter((tx) => tx.id !== focusedRow.id)].slice(0, PAGE_SIZE)
     : transactionRowsBase;
 
-  // حساب الرصيد بعد كل حركة (لحظة تنفيذها) بدل عرض الرصيد الحالي فقط.
-  // هذا يجعل عمود "الرصيد المتبقي" أدق تاريخيًا لكل صف.
-  const txIdsForBalance = transactionRows.map((tx) => tx.id);
-  const txRemainingRows = txIdsForBalance.length > 0
-    ? await prisma.$queryRaw<Array<{ id: string; remaining_after: number }>>`
-        SELECT
-          t.id,
-          GREATEST(
-            0,
-            b.total_balance::float8 - COALESCE(used.used_amount, 0)
-          ) AS remaining_after
-        FROM "Transaction" t
-        JOIN "Beneficiary" b ON b.id = t.beneficiary_id
-        LEFT JOIN LATERAL (
-          SELECT COALESCE(SUM(t2.amount), 0)::float8 AS used_amount
-          FROM "Transaction" t2
-          WHERE t2.beneficiary_id = t.beneficiary_id
-            AND t2.is_cancelled = false
-            AND t2.type <> 'CANCELLATION'
-            AND t2.created_at <= t.created_at
-        ) used ON true
-        WHERE t.id = ANY(${txIdsForBalance}::text[])
-      `
-    : [];
-
-  const remainingAfterByTxId = new Map(
-    txRemainingRows.map((row) => [row.id, Number(row.remaining_after) || 0]),
-  );
+  const remainingAfterByTxId = await getBaseBalanceAfterTransactions(transactionRows.map((tx) => tx.id));
   // حماية إضافية: لا نعرض إلا الحركات الفعلية حتى لو وصلتنا بيانات غير متوقعة.
   // بيانات التقرير (طباعة): نظهر الحركات حسب رغبة المستخدم، بما في ذلك الملغاة إذا كانت في الصفحة.
   const reportRowsCount = totalCount;
@@ -772,11 +746,11 @@ export default async function TransactionsPage({
                           );
                         }
 
-                        const shownBalance = remainingAfterByTxId.get(tx.id) ?? Number(tx.beneficiary.remaining_balance);
+                        const shownBalance = remainingAfterByTxId.get(tx.id);
                         return (
                           <>
                             <p className="text-slate-400 font-bold mb-0.5">الرصيد المتبقي</p>
-                            <p className="font-black text-emerald-600 dark:text-emerald-400">{shownBalance.toLocaleString("ar-LY")} د.ل</p>
+                            <p className="font-black text-emerald-600 dark:text-emerald-400">{shownBalance == null ? "—" : `${shownBalance.toLocaleString("ar-LY")} د.ل`}</p>
                           </>
                         );
                       })()}
@@ -962,37 +936,11 @@ export default async function TransactionsPage({
                           })()}
                           <span className="mr-2 text-[10px] text-slate-400 dark:text-slate-500">د.ل</span>
                         </td>
-                        <td className="px-6 py-4 text-center">
+                        <td className="px-6 py-4 text-center font-medium text-slate-700 dark:text-slate-300">
                           {(() => {
-                            if (tx.remaining_ceiling_after != null) {
-                              return <span className="font-medium text-slate-700 dark:text-slate-300">{Number(tx.remaining_ceiling_after).toLocaleString("ar-LY")}</span>;
-                            }
-
-                            const shownBalance = remainingAfterByTxId.get(tx.id) ?? Number(tx.beneficiary.remaining_balance);
-
-                            if (tx.type === "CANCELLATION") {
-                              return (
-                                <span className="font-medium text-emerald-700 dark:text-emerald-400">
-                                  {shownBalance.toLocaleString("ar-LY")}
-                                </span>
-                              );
-                            }
-
-                            if (tx.is_cancelled && (tx.corrections.length > 0)) {
-                              return (
-                                <span className="font-medium text-slate-700 dark:text-slate-300 line-through opacity-70">
-                                  {shownBalance.toLocaleString("ar-LY")}
-                                </span>
-                              );
-                            }
-
-                            return (
-                              <span className="font-medium text-emerald-600 dark:text-emerald-400">
-                                {shownBalance.toLocaleString("ar-LY")}
-                              </span>
-                            );
+                            const balance = tx.remaining_ceiling_after != null ? Number(tx.remaining_ceiling_after) : remainingAfterByTxId.get(tx.id);
+                            return balance == null ? "—" : `${balance.toLocaleString("ar-LY")} د.ل`;
                           })()}
-                          <span className="mr-2 text-[10px] text-slate-400 dark:text-slate-500 font-bold">د.ل</span>
                         </td>
                         <td className="px-6 py-4 text-center">
                           <p className="text-sm text-slate-900 dark:text-slate-300">{formatDateTripoli(tx.created_at, "en-GB")}</p>

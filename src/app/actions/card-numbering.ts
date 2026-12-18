@@ -8,6 +8,7 @@ import type { CardNumberingStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { hasPermission } from "@/lib/session-guard";
 import { cleanImportText, parseDateParts, escapeRegex } from "@/lib/card-import-utils";
+import { getCurrentInitialBalance } from "@/lib/initial-balance";
 
 export type CardNumberingItem = {
   name: string;
@@ -710,9 +711,10 @@ export async function migrateCardNumberingAction(ids: string[]) {
   const changes = []; // لتخزين التغييرات لأغراض التراجع
 
   try {
-    const companies = await prisma.insuranceCompany.findMany({
-      where: { deleted_at: null }
-    });
+    const [companies, initialBalance] = await Promise.all([
+      prisma.insuranceCompany.findMany({ where: { deleted_at: null } }),
+      getCurrentInitialBalance(),
+    ]);
     const sortedCompanies = [...companies].sort((a, b) => b.code.length - a.code.length);
 
     const items = await prisma.cardNumberingArchive.findMany({
@@ -725,13 +727,9 @@ export async function migrateCardNumberingAction(ids: string[]) {
     for (const item of items) {
       try {
         // تحديد الشركة المستهدفة بناء على البادئة لرقم البطاقة المُراد ترحيله
-        let companyId = null;
-        for (const cmp of sortedCompanies) {
-          if (item.card_number.toLowerCase().startsWith(cmp.code.toLowerCase())) {
-            companyId = cmp.id;
-            break;
-          }
-        }
+        const targetCompany = sortedCompanies.find((company) => item.card_number.toLowerCase().startsWith(company.code.toLowerCase()));
+        const companyId = targetCompany?.id ?? null;
+        const ceiling = Number(targetCompany?.general_ceiling ?? initialBalance);
 
         // FIX: كل كتابات هذا الصف (المستفيد + حالة الأرشيف + حركة السجل) تُنفَّذ الآن
         // داخل معاملة واحدة ذرّية. سابقاً كانت 3 كتابات منفصلة: أي فشل بعد الأولى كان
@@ -837,9 +835,9 @@ export async function migrateCardNumberingAction(ids: string[]) {
                   city: item.city,
                   batch_number: item.batch_number,
                   company_id: companyId,
-                  status: targetStatus as "ACTIVE" | "SUSPENDED" | "FINISHED",
-                  total_balance: 600,
-                  remaining_balance: 600,
+                  status: targetStatus === "SUSPENDED" ? "SUSPENDED" : ceiling === 0 ? "FINISHED" : "ACTIVE",
+                  total_balance: ceiling,
+                  remaining_balance: ceiling,
                 },
               });
 

@@ -410,7 +410,7 @@ export function CardNumberingClient({
     setConfirmModal({
       open: true,
       title: "تأكيد عملية الترحيل",
-      message: `سيتم ترحيل ${toMigrate.length} مستفيد جديد برصيد 600 دينار لكل منهم. هل تريد الاستمرار؟`,
+      message: `سيتم ترحيل ${toMigrate.length} سجل. يُطبّق سقف الشركة على المستفيدين الجدد. هل تريد الاستمرار؟`,
       variant: "info",
       onConfirm: async () => {
         setConfirmModal(prev => ({ ...prev, open: false }));
@@ -813,7 +813,7 @@ export function CardNumberingClient({
           {canMigrate && (
             <Button onClick={handleMigrate} disabled={isMigrating || items.length === 0} size="sm" className="gap-2 bg-emerald-600 hover:bg-emerald-700 shadow-md h-9">
               <Send className="h-4 w-4" />
-              {isMigrating ? "ترحيل..." : "ترحيل (600 د.ل)"}
+              {isMigrating ? "ترحيل..." : "ترحيل"}
             </Button>
           )}
 
@@ -1184,7 +1184,7 @@ export function CardNumberingClient({
           <p className="font-bold mb-1 underline">قواعد الترحيل الذكي:</p>
           <ul className="list-disc list-inside space-y-1 opacity-90">
             <li>يتم ترحيل السجلات ذات الحالة <span className="font-bold text-emerald-600">جاهز للترحيل</span> فقط.</li>
-            <li>المستفيدون الجدد يحصلون تلقائياً على رصيد إجمالي <strong>600 د.ل</strong>.</li>
+            <li>يبدأ المستفيد الجديد بسقف شركته، أو بالرصيد الابتدائي من الإعدادات عند غياب سقف الشركة.</li>
             <li>يمنع النظام الترحيل إذا اكتشف تكراراً لرقم البطاقة في قاعدة البيانات الرئيسية.</li>
           </ul>
         </div>

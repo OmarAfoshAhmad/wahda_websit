@@ -22,6 +22,19 @@ function expectedStatus(currentStatus: "ACTIVE" | "FINISHED" | "SUSPENDED", expe
   return expectedRemaining <= 0 ? "FINISHED" : "ACTIVE";
 }
 
+export async function getBaseBalanceSpent(tx: TxClient, beneficiaryId: string): Promise<number> {
+  const transactions = await tx.transaction.findMany({
+    where: {
+      beneficiary_id: beneficiaryId,
+      is_cancelled: false,
+      policy_period: { status: "ACTIVE" },
+      type: { notIn: [...BASE_BALANCE_EXCLUDED_TRANSACTION_TYPES] },
+    },
+    select: { amount: true, actual_company_share: true },
+  });
+  return roundCurrency(transactions.reduce((sum, item) => sum + Number(item.actual_company_share ?? item.amount), 0));
+}
+
 export async function calculateBeneficiaryBalance(
   tx: TxClient,
   beneficiaryId: string
@@ -41,20 +54,8 @@ export async function calculateBeneficiaryBalance(
     throw new Error("BENEFICIARY_NOT_FOUND");
   }
 
-  const txns = await tx.transaction.findMany({
-    where: {
-      beneficiary_id: beneficiaryId,
-      is_cancelled: false,
-      policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
-      type: { notIn: [...BASE_BALANCE_EXCLUDED_TRANSACTION_TYPES] },
-    },
-    select: { amount: true, actual_company_share: true },
-  });
-
   const total = Number(beneficiary.total_balance);
-  const ledgerSpent = roundCurrency(
-    txns.reduce((sum, t) => sum + Number(t.actual_company_share ?? t.amount ?? 0), 0)
-  );
+  const ledgerSpent = await getBaseBalanceSpent(tx, beneficiaryId);
   const computedRemaining = calculateBaseRemaining(total, ledgerSpent);
   const shouldStatus = expectedStatus(beneficiary.status, computedRemaining);
 

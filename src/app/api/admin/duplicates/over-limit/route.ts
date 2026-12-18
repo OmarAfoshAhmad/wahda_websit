@@ -4,13 +4,9 @@ import prisma from "@/lib/prisma";
 import { requireActiveFacilitySession } from "@/lib/session-guard";
 import { roundCurrency } from "@/lib/money";
 import { assertCompanyAccessForSession } from "@/lib/company-scope";
+import { ACTIVE_PERIOD_TRANSACTION_WHERE, BASE_BALANCE_EXCLUDED_TRANSACTION_TYPES } from "@/lib/base-balance-ledger";
 
-/**
- * يُصدّر تقرير Excel بالمستفيدين الذين تجاوز إجمالي حركاتهم الفردية 600 دينار.
- *
- * الحساب: مجموع مبالغ الحركات الفعلية (غير الملغاة وغير حركات الإلغاء)
- * لكل مستفيد على حدة. يظهر فقط من تجاوز 600 كفرد مستقل.
- */
+/** يُصدّر المستفيدين الذين تجاوز مصروف رصيدهم الأساسي سقفهم المسجل. */
 export async function GET(request: Request) {
   const session = await requireActiveFacilitySession();
   if (!session) {
@@ -22,8 +18,6 @@ export async function GET(request: Request) {
   const companyId = (new URL(request.url).searchParams.get("companyId") ?? "").trim();
   if (!companyId) return NextResponse.json({ error: "يجب تحديد الشركة" }, { status: 400 });
   await assertCompanyAccessForSession(session, companyId);
-
-  const LIMIT = 600;
 
   // 1) جلب كل المستفيدين مع مجموع حركاتهم الفردية
   const allBeneficiaries = await prisma.beneficiary.findMany({
@@ -38,12 +32,13 @@ export async function GET(request: Request) {
       transactions: {
         where: {
           is_cancelled: false,
-          policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
-          type: { not: "CANCELLATION" },
+          ...ACTIVE_PERIOD_TRANSACTION_WHERE,
+          type: { notIn: [...BASE_BALANCE_EXCLUDED_TRANSACTION_TYPES] },
         },
         select: {
           id: true,
           amount: true,
+          actual_company_share: true,
           type: true,
           created_at: true,
           facility: { select: { name: true } },
@@ -54,15 +49,14 @@ export async function GET(request: Request) {
     orderBy: { card_number: "asc" },
   });
 
-  // 2) حساب إجمالي الاستهلاك لكل فرد وتصفية من تجاوز 600
   const overLimit = allBeneficiaries
     .map((b) => {
       const spent = roundCurrency(
-        b.transactions.reduce((sum, tx) => sum + Number(tx.amount), 0)
+        b.transactions.reduce((sum, tx) => sum + Number(tx.actual_company_share ?? tx.amount), 0)
       );
       return { ...b, spent };
     })
-    .filter((b) => b.spent > LIMIT);
+    .filter((b) => b.spent > Number(b.total_balance));
 
   // 3) بناء ملف Excel
   const workbook = new ExcelJS.Workbook();
@@ -72,7 +66,7 @@ export async function GET(request: Request) {
   if (overLimit.length === 0) {
     const sheet = workbook.addWorksheet("النتيجة");
     sheet.views = [{ rightToLeft: true }];
-    sheet.addRow(["لا يوجد مستفيدون تجاوزوا 600 دينار كاستهلاك فردي"]);
+    sheet.addRow(["لا يوجد مستفيدون تجاوزوا سقف رصيدهم الأساسي"]);
     const buf = await workbook.xlsx.writeBuffer();
     return new NextResponse(buf as ArrayBuffer, {
       headers: {
@@ -96,7 +90,7 @@ export async function GET(request: Request) {
   };
 
   // --- ورقة الملخص ---
-  const summarySheet = workbook.addWorksheet("متجاوزو الحد (600)");
+  const summarySheet = workbook.addWorksheet("متجاوزو السقف");
   summarySheet.views = [{ rightToLeft: true }];
   summarySheet.columns = [
     { header: "#", key: "row_num", width: 6 },
@@ -125,8 +119,8 @@ export async function GET(request: Request) {
       card_number: b.card_number,
       name: b.name,
       spent: b.spent,
-      limit: LIMIT,
-      over: roundCurrency(b.spent - LIMIT),
+      limit: Number(b.total_balance),
+      over: roundCurrency(b.spent - Number(b.total_balance)),
       total_balance: Number(b.total_balance),
       remaining: Number(b.remaining_balance),
       status: statusLabels[b.status] ?? b.status,
@@ -159,7 +153,7 @@ export async function GET(request: Request) {
   for (const b of overLimit) {
     let cumulative = 0;
     b.transactions.forEach((tx, i) => {
-      const amount = Number(tx.amount);
+      const amount = Number(tx.actual_company_share ?? tx.amount);
       cumulative = roundCurrency(cumulative + amount);
       detailSheet.addRow({
         card_number: b.card_number,

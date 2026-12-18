@@ -33,6 +33,7 @@ export function BeneficiaryEditModal({ beneficiary, iconOnly = false }: Benefici
   const [birthDate, setBirthDate] = useState(beneficiary.birth_date);
   const [status, setStatus] = useState<"ACTIVE" | "FINISHED" | "SUSPENDED">(beneficiary.status);
   const [isLegacyCard, setIsLegacyCard] = useState(Boolean(beneficiary.is_legacy_card));
+  const [initialRemainingBalance, setInitialRemainingBalance] = useState(beneficiary.remaining_balance ?? 0);
   const [remainingBalance, setRemainingBalance] = useState(String(beneficiary.remaining_balance ?? 0));
   
   // Custom Ceilings
@@ -73,7 +74,7 @@ export function BeneficiaryEditModal({ beneficiary, iconOnly = false }: Benefici
           birth_date: birthDate,
           status,
           is_legacy_card: isLegacyCard,
-          remaining_balance: parsedRemaining,
+          ...(parsedRemaining !== initialRemainingBalance ? { remaining_balance: parsedRemaining } : {}),
           custom_ceilings: {
             ...beneficiary.custom_ceilings,
             DENTAL: dentalCeiling.trim() === "" ? null : Number(dentalCeiling),
@@ -103,7 +104,12 @@ export function BeneficiaryEditModal({ beneficiary, iconOnly = false }: Benefici
         type="button"
         variant="outline"
         className={iconOnly ? "h-8 w-8 p-0" : "h-8 px-3 text-xs"}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          const currentBalance = beneficiary.remaining_balance ?? 0;
+          setInitialRemainingBalance(currentBalance);
+          setRemainingBalance(String(currentBalance));
+          setOpen(true);
+        }}
         title="تعديل المستفيد"
         aria-label="تعديل المستفيد"
       >

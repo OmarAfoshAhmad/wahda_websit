@@ -1,12 +1,14 @@
 "use server";
 
-import { TransactionType } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireActiveFacilitySession, hasPermission } from "@/lib/session-guard";
 import { updateBeneficiarySchema, createBeneficiarySchema } from "@/lib/validation";
 import { getCurrentInitialBalance } from "@/lib/initial-balance";
+import { matchCompanyByCardNumber } from "@/lib/insurance/company-matcher";
 import { getLedgerRemainingByBeneficiaryId } from "@/lib/ledger-balance";
 import { roundCurrency } from "@/lib/money";
+import { calculateBaseRemaining } from "@/lib/base-balance-ledger";
+import { getBaseBalanceSpent } from "@/lib/tx-balance-guard";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { logger } from "@/lib/logger";
 import { normalizePersonName } from "@/lib/normalize";
@@ -127,11 +129,20 @@ export async function createBeneficiary(data: {
         }
       }
 
-      let beneficiaryCompanyId: string | undefined = undefined;
+      let beneficiaryCompanyId: string | null = null;
       let effectiveBalance = initialBalance;
-      if (requestedCompanyId) {
+      const inferredCompany = requestedCompanyId ? null : matchCompanyByCardNumber(
+        normalizedCardNumber,
+        await tx.insuranceCompany.findMany({
+          where: { is_active: true, deleted_at: null, card_pattern: { not: null } },
+          select: { id: true, name: true, code: true, card_pattern: true },
+          orderBy: { code: "asc" },
+        }),
+      );
+      const companyId = requestedCompanyId ?? inferredCompany?.id;
+      if (companyId) {
         const targetCompany = await tx.insuranceCompany.findFirst({
-          where: { id: requestedCompanyId, deleted_at: null, is_active: true },
+          where: { id: companyId, deleted_at: null, is_active: true },
           select: { id: true, general_ceiling: true },
         });
         if (!targetCompany) {
@@ -151,107 +162,9 @@ export async function createBeneficiary(data: {
           ...(beneficiaryCompanyId ? { company_id: beneficiaryCompanyId } : {}),
           total_balance: effectiveBalance,
           remaining_balance: effectiveBalance,
-          status: "ACTIVE",
+          status: effectiveBalance === 0 ? "FINISHED" : "ACTIVE",
         },
       });
-
-      const familyBaseCard = utils.extractFamilyBaseCard(normalizedCardNumber);
-      const archiveRows = await tx.$queryRaw<Array<{
-        family_count_from_file: number;
-        total_balance_from_file: number;
-        used_balance_from_file: number;
-        last_imported_at: Date;
-      }>>`
-        SELECT
-          "family_count_from_file"::int AS family_count_from_file,
-          "total_balance_from_file"::float8 AS total_balance_from_file,
-          "used_balance_from_file"::float8 AS used_balance_from_file,
-          "last_imported_at"
-        FROM "FamilyImportArchive"
-        WHERE "family_base_card" = ${familyBaseCard}
-          AND "company_id" = ${beneficiaryCompanyId}
-        LIMIT 1
-      `;
-
-      const archive = archiveRows[0];
-      if (archive) {
-        const expectedCount = Math.max(0, Math.floor(Number(archive.family_count_from_file) || 0));
-
-        if (expectedCount > 0) {
-          const familyMembers = await tx.$queryRaw<Array<{
-            id: string;
-            card_number: string;
-            status: string;
-            remaining_balance: number;
-          }>>`
-            SELECT id, card_number, status::text, remaining_balance::float8
-            FROM "Beneficiary"
-            WHERE deleted_at IS NULL
-              AND (
-                card_number = ${familyBaseCard}
-                OR card_number ~ ${utils.familySuffixRegex(familyBaseCard)}
-              )
-            ORDER BY card_number ASC
-          `;
-
-          const newMemberIndex = familyMembers.findIndex((m) => m.id === beneficiary.id);
-          if (newMemberIndex >= 0 && familyMembers.length <= expectedCount) {
-            const totalFromFile = Math.max(0, Math.round(Number(archive.total_balance_from_file) || 0));
-            const usedFromFile = Math.max(0, Math.round(Number(archive.used_balance_from_file) || 0));
-
-            const totalBaseShare = Math.floor(totalFromFile / expectedCount);
-            const totalRemainder = totalFromFile - totalBaseShare * expectedCount;
-            const totalRemainderRecipient = utils.chooseRemainderRecipientIndex(
-              familyMembers.map((m) => ({
-                status: String(m.status ?? ""),
-                availableBalance: Number(m.remaining_balance ?? 0),
-              })),
-              totalRemainder,
-            );
-
-            const usedBaseShare = Math.floor(usedFromFile / expectedCount);
-            const usedRemainder = usedFromFile - usedBaseShare * expectedCount;
-            const usedRemainderRecipient = totalRemainderRecipient;
-
-            const targetTotal =
-              totalBaseShare + (newMemberIndex === totalRemainderRecipient ? totalRemainder : 0);
-            const plannedUsed =
-              usedBaseShare + (newMemberIndex === usedRemainderRecipient ? usedRemainder : 0);
-            const importDeduction = roundCurrency(Math.min(targetTotal, Math.max(0, plannedUsed)));
-            const newRemaining = roundCurrency(Math.max(0, targetTotal - importDeduction));
-            const newStatus: "ACTIVE" | "FINISHED" = newRemaining <= 0 ? "FINISHED" : "ACTIVE";
-
-            await tx.beneficiary.update({
-              where: { id: beneficiary.id },
-              data: {
-                total_balance: targetTotal,
-                remaining_balance: newRemaining,
-                status: newStatus,
-                completed_via: newStatus === "FINISHED" ? "IMPORT" : null,
-              },
-            });
-
-            if (importDeduction > 0) {
-              const idempotencyKey = `FAMILY_IMPORT_SHARE:${familyBaseCard}:${beneficiary.id}:${archive.last_imported_at.getTime()}`;
-              await tx.transaction.upsert({
-                where: { idempotency_key: idempotencyKey },
-                update: {
-                  amount: importDeduction,
-                  is_cancelled: false,
-                  facility_id: session.id,
-                },
-                create: {
-                  beneficiary_id: beneficiary.id,
-                  facility_id: session.id,
-                  amount: importDeduction,
-                  type: TransactionType.IMPORT,
-                  idempotency_key: idempotencyKey,
-                },
-              });
-            }
-          }
-        }
-      }
 
       await tx.auditLog.create({
         data: {
@@ -260,7 +173,10 @@ export async function createBeneficiary(data: {
           action: "CREATE_BENEFICIARY",
           metadata: {
             beneficiary_id: beneficiary.id,
+            beneficiary_name: normalizedName,
             card_number: normalizedCardNumber,
+            total_balance: effectiveBalance,
+            remaining_balance: effectiveBalance,
           },
         },
       });
@@ -313,8 +229,9 @@ export async function updateBeneficiary(data: {
 
   try {
     await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Beneficiary" WHERE id = ${payload.id} FOR UPDATE`;
       const oldRecord = await tx.beneficiary.findUnique({
-        where: { id: payload.id },
+        where: { id: payload.id, deleted_at: null },
         select: {
           name: true,
           card_number: true,
@@ -356,26 +273,13 @@ export async function updateBeneficiary(data: {
         }
       }
 
-      const spentAggregate = await tx.transaction.aggregate({
-        where: {
-          beneficiary_id: payload.id,
-          is_cancelled: false,
-          policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
-          type: { not: "CANCELLATION" },
-        },
-        _sum: { amount: true },
-      });
-
-      const spentAmount = Number(spentAggregate._sum.amount ?? 0);
-      const nextRemaining = payload.remaining_balance !== undefined
-        ? payload.remaining_balance
-        : Number(oldRecord.remaining_balance);
-
-      const nextTotal = payload.total_balance !== undefined
-        ? payload.total_balance
-        : (payload.remaining_balance !== undefined
-          ? spentAmount + payload.remaining_balance
-          : Number(oldRecord.total_balance));
+      const spentAmount = await getBaseBalanceSpent(tx, payload.id);
+      const nextTotal = roundCurrency(payload.total_balance ?? (payload.remaining_balance === undefined
+        ? Number(oldRecord.total_balance)
+        : spentAmount + payload.remaining_balance));
+      const nextRemaining = calculateBaseRemaining(nextTotal, spentAmount);
+      if (nextRemaining < 0) throw new Error("BENEFICIARY_BALANCE_OVERDRAWN");
+      const nextStatus = payload.status === "SUSPENDED" ? "SUSPENDED" : nextRemaining === 0 ? "FINISHED" : "ACTIVE";
 
       await tx.beneficiary.update({
         where: { id: payload.id },
@@ -383,9 +287,9 @@ export async function updateBeneficiary(data: {
           name: normalizedName,
           card_number: normalizedCardNumber,
           birth_date: parsedBirthDate,
-          status: payload.status,
+          status: nextStatus,
           is_legacy_card: payload.is_legacy_card,
-          completed_via: payload.status === "FINISHED" ? (oldRecord.completed_via ?? "MANUAL") : null,
+          completed_via: nextStatus === "FINISHED" ? (oldRecord.completed_via ?? "MANUAL") : null,
           total_balance: nextTotal,
           remaining_balance: nextRemaining,
           ...(payload.custom_ceilings !== undefined ? { custom_ceilings: (payload.custom_ceilings ?? null) as any } : {}),
@@ -410,7 +314,7 @@ export async function updateBeneficiary(data: {
             old_remaining_balance: oldRecord?.remaining_balance ?? null,
             new_name: normalizedName,
             new_birth_date: parsedBirthDate?.toISOString() ?? null,
-            new_status: payload.status,
+            new_status: nextStatus,
             new_is_legacy_card: payload.is_legacy_card,
             spent_amount_at_edit: spentAmount,
             new_total_balance: nextTotal,
@@ -429,6 +333,7 @@ export async function updateBeneficiary(data: {
       if (error.message === "CARD_EXISTS") return { error: "رقم البطاقة مستخدم مسبقاً ولا يمكن استخدامه لشخص آخر" };
       if (error.message === "PERSON_EXISTS") return { error: "لا يمكن إعطاء بطاقتين لنفس المستفيد (تطابق الاسم وتاريخ الميلاد)" };
       if (error.message === "NOT_FOUND") return { error: "المستفيد غير موجود" };
+      if (error.message === "BENEFICIARY_BALANCE_OVERDRAWN") return { error: "الرصيد الكلي أقل من المصروف المسجّل في الوثيقة النشطة" };
       if (error.message.includes("AuditLog") || error.message.includes("audit")) {
         return { error: "تعذر حفظ سجل التدقيق أثناء تحديث المستفيد. يرجى إعادة المحاولة." };
       }

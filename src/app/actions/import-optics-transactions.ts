@@ -1,5 +1,7 @@
 "use server";
 
+import { getCurrentInitialBalance } from "@/lib/initial-balance";
+
 import { recordAudit } from "@/lib/audit";
 
 import prisma from "@/lib/prisma";
@@ -475,6 +477,9 @@ export async function importOpticsTransactionsAction(
         })
       : null;
 
+    const startingBalance = !dryRun && autoCreateMissing && targetCompany
+      ? Number(targetCompany.general_ceiling ?? await getCurrentInitialBalance())
+      : 0;
     const extraIds = companyId ? [companyId] : [];
     const companyIds = Array.from(
       new Set([...dbBeneficiaries.map((b) => b.company_id).filter(Boolean), ...extraIds])
@@ -557,7 +562,9 @@ export async function importOpticsTransactionsAction(
                 card_number: r.card,
                 name: r.name,
                 company_id: companyId,
-                status: "ACTIVE",
+                total_balance: startingBalance,
+                remaining_balance: startingBalance,
+                status: startingBalance === 0 ? "FINISHED" : "ACTIVE",
               },
               select: {
                 id: true,

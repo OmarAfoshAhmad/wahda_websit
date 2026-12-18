@@ -15,6 +15,7 @@ import { BulkBeneficiaryRollbackButton } from "@/components/admin";
 import { MigrationRollbackButton } from "@/components/admin/migration-rollback-button";
 import { formatDateTimeTripoli, getStartOfDayTripoli, getEndOfDayTripoli } from "@/lib/datetime";
 import { auditTargetClause } from "@/lib/audit-targets";
+import { getBaseBalanceAfterTransactions } from "@/lib/ledger-balance";
 
 type TargetFilter = "all" | "beneficiaries" | "transactions" | "facilities" | "completed" | "merges" | "security";
 
@@ -327,6 +328,7 @@ function summarizeMetadata(action: string, metadata: unknown, auditLogId?: strin
       <span>
         <span className="font-bold text-slate-800 dark:text-slate-200">{String(m.card_number ?? "-")}</span>
         {m.beneficiary_name ? <span className="mr-1.5 text-slate-500 dark:text-slate-400">— {String(m.beneficiary_name)}</span> : null}
+        {m.total_balance != null && <span className="mr-1.5 text-slate-500 dark:text-slate-400">· السقف عند الإضافة {String(m.total_balance)} د.ل</span>}
       </span>
     );
   }
@@ -335,6 +337,8 @@ function summarizeMetadata(action: string, metadata: unknown, auditLogId?: strin
     const beneficiaryName = getMetadataValue(m, "beneficiary_name", "new_name", "old_name");
     const oldRemaining = getMetadataValue(m, "old_remaining_balance");
     const newRemaining = getMetadataValue(m, "new_remaining_balance");
+    const oldTotal = getMetadataValue(m, "old_total_balance");
+    const newTotal = getMetadataValue(m, "new_total_balance");
     const spentAtEdit = getMetadataValue(m, "spent_amount_at_edit");
     const showRemainingChange = oldRemaining !== "-" || newRemaining !== "-";
 
@@ -343,6 +347,7 @@ function summarizeMetadata(action: string, metadata: unknown, auditLogId?: strin
         <span className="font-bold text-slate-800 dark:text-slate-200">{String(beneficiaryName)}</span>
         <span className="mr-1.5 text-slate-500 dark:text-slate-400">— بطاقة: {String(m.card_number ?? "-")}</span>
         <span className="mr-1.5 text-xs text-slate-400 dark:text-slate-500">(تعديل بيانات)</span>
+        {newTotal !== "-" && <span className="mr-2 text-slate-500 dark:text-slate-400">· السقف {oldTotal !== "-" && oldTotal !== newTotal ? `${String(oldTotal)} ← ` : ""}{String(newTotal)} د.ل</span>}
         {showRemainingChange ? (
           <>
             <span className="mr-2 text-slate-500 dark:text-slate-400">· الرصيد المتبقي: {String(oldRemaining)} ← {String(newRemaining)} د.ل</span>
@@ -370,15 +375,11 @@ function summarizeMetadata(action: string, metadata: unknown, auditLogId?: strin
     const txLookup = typeof transactionId === "string" ? lookups?.txBeneficiaryById.get(transactionId) : undefined;
     const name = m.beneficiary_name ? String(m.beneficiary_name) : (txLookup?.name ?? null);
     const cardNumber = m.card_number ? String(m.card_number) : (txLookup?.cardNumber ?? "-");
-    const metadataAmount = Number(getMetadataValue(m, "amount"));
-    const lookupAmount = typeof transactionId === "string" ? lookups?.txAmountById.get(transactionId) : undefined;
-    const effectiveAmount = Number.isFinite(metadataAmount) && metadataAmount > 0
-      ? metadataAmount
-      : (typeof lookupAmount === "number" ? lookupAmount : null);
     const computedAfter = typeof transactionId === "string" ? lookups?.txBalanceAfterById.get(transactionId) : undefined;
+    const chargedAmount = typeof transactionId === "string" ? lookups?.txAmountById.get(transactionId) : undefined;
     const effectiveBefore = balanceBefore !== "-"
       ? balanceBefore
-      : (typeof computedAfter === "number" && typeof effectiveAmount === "number" ? computedAfter + effectiveAmount : "-");
+      : (typeof computedAfter === "number" && typeof chargedAmount === "number" ? computedAfter + chargedAmount : "-");
     const effectiveAfter = balanceAfter !== "-"
       ? balanceAfter
       : (typeof computedAfter === "number" ? computedAfter : "-");
@@ -1203,12 +1204,8 @@ export default async function AuditLogPage({
       where: { id: { in: uniqueLoggedTransactionIds } },
       select: {
         id: true,
-        beneficiary_id: true,
         amount: true,
-        type: true,
-        is_cancelled: true,
-        created_at: true,
-        original_transaction_id: true,
+        actual_company_share: true,
         beneficiary: {
           select: {
             name: true,
@@ -1219,70 +1216,7 @@ export default async function AuditLogPage({
     })
     : [];
 
-  const loggedBeneficiaryIds = [...new Set(loggedTransactions.map((tx) => tx.beneficiary_id))];
-  const maxLoggedCreatedAt = loggedTransactions.reduce<Date | null>((acc, tx) => {
-    if (!acc || tx.created_at > acc) return tx.created_at;
-    return acc;
-  }, null);
-
-  const txBalanceAfterById = new Map<string, number>();
-  if (loggedBeneficiaryIds.length > 0 && maxLoggedCreatedAt) {
-    const [beneficiaryTotals, historyRows] = await Promise.all([
-      prisma.beneficiary.findMany({
-        where: { id: { in: loggedBeneficiaryIds } },
-        select: { id: true, total_balance: true },
-      }),
-      prisma.transaction.findMany({
-        where: {
-          beneficiary_id: { in: loggedBeneficiaryIds },
-          created_at: { lte: maxLoggedCreatedAt },
-        },
-        select: {
-          id: true,
-          beneficiary_id: true,
-          amount: true,
-          type: true,
-          is_cancelled: true,
-          original_transaction_id: true,
-          created_at: true,
-        },
-        orderBy: [{ created_at: "asc" }, { id: "asc" }],
-      }),
-    ]);
-
-    const runningByBeneficiary = new Map<string, number>(
-      beneficiaryTotals.map((b) => [b.id, Number(b.total_balance)])
-    );
-
-    const correctedOriginalIds = new Set(
-      historyRows
-        .filter((tx) => tx.type === "CANCELLATION" && !tx.is_cancelled && tx.original_transaction_id)
-        .map((tx) => tx.original_transaction_id as string)
-    );
-
-    for (const tx of historyRows) {
-      const isActiveCancellation = tx.type === "CANCELLATION" && !tx.is_cancelled;
-      const isOriginalWithCorrection = tx.type !== "CANCELLATION" && correctedOriginalIds.has(tx.id);
-      const isActiveDeduction = tx.type !== "CANCELLATION" && !tx.is_cancelled;
-
-      if (!isActiveCancellation && !isOriginalWithCorrection && !isActiveDeduction) {
-        continue;
-      }
-
-      const current = runningByBeneficiary.get(tx.beneficiary_id) ?? 0;
-      let next = current;
-
-      if (tx.type === "CANCELLATION") {
-        next = current + Math.abs(Number(tx.amount));
-      } else {
-        next = current - Number(tx.amount);
-      }
-
-      runningByBeneficiary.set(tx.beneficiary_id, next);
-      txBalanceAfterById.set(tx.id, Math.max(0, next));
-    }
-  }
-
+  const txBalanceAfterById = await getBaseBalanceAfterTransactions(uniqueLoggedTransactionIds);
   const lookups: AuditRenderLookups = {
     txBeneficiaryById: new Map(
       loggedTransactions.map((tx) => [
@@ -1291,7 +1225,7 @@ export default async function AuditLogPage({
       ])
     ),
     txBalanceAfterById,
-    txAmountById: new Map(loggedTransactions.map((tx) => [tx.id, Number(tx.amount)])),
+    txAmountById: new Map(loggedTransactions.map((tx) => [tx.id, Number(tx.actual_company_share ?? tx.amount)])),
   };
 
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));

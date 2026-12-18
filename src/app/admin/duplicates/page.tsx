@@ -526,7 +526,7 @@ export default async function DuplicatesAdminPage({
                 <Button type="button" variant="outline" className="h-10 w-full">تصدير Excel</Button>
               </Link>
               <Link href={`/api/admin/duplicates/over-limit?companyId=${encodeURIComponent(companyId)}`} className="inline-flex flex-1">
-                <Button type="button" variant="outline" className="h-10 w-full text-red-600 border-red-300 hover:bg-red-50 dark:text-red-400 dark:border-red-800 dark:hover:bg-red-900/20">تصدير متجاوزي الحد (600+)</Button>
+                <Button type="button" variant="outline" className="h-10 w-full text-red-600 border-red-300 hover:bg-red-50 dark:text-red-400 dark:border-red-800 dark:hover:bg-red-900/20">تصدير متجاوزي السقف</Button>
               </Link>
             </div>
           </form>
