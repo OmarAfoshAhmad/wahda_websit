@@ -1,6 +1,6 @@
 "use server";
 
-import { resolveVerifiedSuperAdminActor } from "@/lib/super-admin-actor";
+import { resolveVerifiedSuperAdminActor, runWithMaintenanceActor } from "@/lib/super-admin-actor";
 import {
   runDataHygieneSweepAction,
   runFixInvalidSubunitAmountsAction,
@@ -188,12 +188,12 @@ export async function startMaintenanceJobForActor(
     jobs.set(id, queued);
 
     try {
-      const result = await executeTask(task, verifiedActor, (progress) => {
+      const result = await runWithMaintenanceActor(verifiedActor, () => executeTask(task, verifiedActor, (progress) => {
         const running = jobs.get(id);
         if (!running) return;
         running.progress = progress;
         jobs.set(id, running);
-      });
+      }));
       const asObj = (result ?? {}) as Record<string, unknown>;
       const success = asObj.success !== false;
 

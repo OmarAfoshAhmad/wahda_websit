@@ -6,6 +6,7 @@ import { getCurrentInitialBalance } from "@/lib/initial-balance";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { logger } from "@/lib/logger";
 import { assertCompanyAccessForSession } from "@/lib/company-scope";
+import { BASE_BALANCE_SPENT_SUM_SQL } from "@/lib/base-balance-ledger";
 
 type ActiveSession = NonNullable<Awaited<ReturnType<typeof requireActiveFacilitySession>>>;
 
@@ -462,17 +463,13 @@ export async function bulkRenewBalance(formData: FormData) {
 
       const beneficiaryIds = beneficiaries.map((b) => b.id);
 
-      const spentRows = await tx.transaction.groupBy({
-        by: ["beneficiary_id"],
-        where: {
-          beneficiary_id: { in: beneficiaryIds },
-          is_cancelled: false,
-          policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
-          type: { not: "CANCELLATION" },
-        },
-        _sum: { amount: true },
-      });
-      const spentById = new Map(spentRows.map((row) => [row.beneficiary_id, Number(row._sum.amount ?? 0)]));
+      const spentRows = await tx.$queryRaw<Array<{ beneficiary_id: string; spent: number }>>`
+        SELECT t.beneficiary_id, (${BASE_BALANCE_SPENT_SUM_SQL})::float8 AS spent
+        FROM "Transaction" t
+        WHERE t.beneficiary_id = ANY(${beneficiaryIds}::text[])
+        GROUP BY t.beneficiary_id
+      `;
+      const spentById = new Map(spentRows.map((row) => [row.beneficiary_id, row.spent]));
 
       const renewalDetails = beneficiaries.map((b) => {
         const total = Number(b.total_balance);

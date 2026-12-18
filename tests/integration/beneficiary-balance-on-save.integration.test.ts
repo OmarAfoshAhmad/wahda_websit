@@ -4,8 +4,12 @@ import { getBaseBalanceAfterTransactions, getLedgerRemainingByBeneficiaryId } fr
 import prisma from "@/lib/prisma";
 import { assertBeneficiaryBalanceInvariant } from "@/lib/tx-balance-guard";
 
-const actor = vi.hoisted(() => ({ id: "", username: "" }));
-vi.mock("@/lib/session-guard", () => ({ requireActiveFacilitySession: async () => actor, hasPermission: () => true }));
+const actor = vi.hoisted(() => ({ id: "", username: "", canManageCompanies: true, allowedCompanyIds: [] as string[] }));
+vi.mock("@/lib/session-guard", () => ({
+  requireActiveFacilitySession: async () => actor,
+  hasPermission: (_session: unknown, permission: string) => permission !== "manage_companies" || actor.canManageCompanies,
+}));
+vi.mock("@/lib/company-scope", () => ({ getAllowedCompanyIds: async () => actor.allowedCompanyIds }));
 vi.mock("@/lib/initial-balance", () => ({ getCurrentInitialBalance: async () => 600 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 
@@ -36,6 +40,7 @@ describe("beneficiary balance settled on save", () => {
     expect(database).toMatch(/test|testing|snapshot/i);
     const company = await prisma.insuranceCompany.create({ data: { name: `Balance on save ${suffix}`, code: `BS${suffix}`, general_ceiling: 975, card_pattern: `^BLS2026${suffix}` } });
     companyId = company.id;
+    actor.allowedCompanyIds = [companyId];
     const facility = await prisma.facility.create({ data: { name: `Balance actor ${suffix}`, username: `balance_${suffix}`, password_hash: "test" } });
     Object.assign(actor, { id: facility.id, username: facility.username });
     const [active, archived] = await Promise.all([
@@ -91,6 +96,18 @@ describe("beneficiary balance settled on save", () => {
     ] });
 
     const edit = { id: person.id, name: "اسم بعد التعديل", card_number: card, status: "ACTIVE" as const };
+    actor.canManageCompanies = false;
+    try {
+      await expect(updateBeneficiary({ ...edit, remaining_balance: 500 })).resolves.toMatchObject({ error: expect.stringContaining("إدارة الشركات") });
+      await expect(updateBeneficiary({ ...edit, custom_ceilings: { DENTAL: 500 } })).resolves.toMatchObject({ error: expect.stringContaining("إدارة الشركات") });
+      actor.allowedCompanyIds = [];
+      await expect(updateBeneficiary(edit)).resolves.toMatchObject({ error: "المستفيد غير موجود" });
+      actor.allowedCompanyIds = [companyId];
+      await expect(updateBeneficiary(edit)).resolves.toEqual({ success: true });
+    } finally {
+      actor.canManageCompanies = true;
+      actor.allowedCompanyIds = [companyId];
+    }
     await expect(updateBeneficiary(edit)).resolves.toEqual({ success: true });
     await expect(updateBeneficiary(edit)).resolves.toEqual({ success: true });
     const updated = await prisma.beneficiary.findUniqueOrThrow({ where: { id: person.id } });

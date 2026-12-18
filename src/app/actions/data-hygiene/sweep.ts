@@ -64,6 +64,10 @@ export async function runDataHygieneSweepAction(
   const jobsCutoff = new Date(now - jobsRetentionDays * 24 * 60 * 60 * 1000);
 
   try {
+    if (mode === "duplicate_movements" && !dryRun) {
+      throw new Error("DUPLICATE_REVIEW_REQUIRED");
+    }
+
     const [
       unlinkedCorrectionsCount,
       duplicateMovementsCount,
@@ -181,27 +185,6 @@ export async function runDataHygieneSweepAction(
         });
       }
 
-      if (mode === "duplicate_movements") {
-        await tx.$executeRaw`
-          WITH ranked AS (
-            SELECT
-              t.id,
-              ROW_NUMBER() OVER (
-                PARTITION BY t.beneficiary_id, t.type, t.amount, (t.created_at AT TIME ZONE 'Africa/Tripoli')::date
-                ORDER BY t.created_at ASC, t.id ASC
-              ) AS rn
-            FROM "Transaction" t
-            WHERE t.is_cancelled = false
-              AND t.type <> 'CANCELLATION'
-          )
-          UPDATE "Transaction" t
-          SET is_cancelled = true
-          FROM ranked r
-          WHERE t.id = r.id
-            AND r.rn > 1
-        `;
-      }
-
       if (mode === "invalid_password_facilities") {
         await tx.$executeRaw`
           UPDATE "Facility" f
@@ -308,7 +291,6 @@ export async function runDataHygieneSweepAction(
             audit_retention_days: auditRetentionDays,
             jobs_retention_days: jobsRetentionDays,
             unlinked_corrections_soft_cancelled: unlinkedCorrectionsCount,
-            duplicate_movements_soft_cancelled: duplicateMovementsCount,
             invalid_password_facilities_reset_forced: invalidPasswordFacilitiesCount,
             deleted_facilities_hard_deleted: deletedFacilitiesHardDeleted,
             deleted_facilities_transactions_reassigned: deletedFacilitiesMovedTransactions,
@@ -359,7 +341,9 @@ export async function runDataHygieneSweepAction(
       old_login_audit_logs: 0,
       old_import_jobs: 0,
       old_restore_jobs: 0,
-      error: "تعذّر تنفيذ التنظيف",
+      error: error instanceof Error && error.message === "DUPLICATE_REVIEW_REQUIRED"
+        ? "الإلغاء الجماعي للتكرارات موقوف. راجع كل حركة قبل إلغائها من سجل الحركات."
+        : "تعذّر تنفيذ التنظيف",
     };
   }
 }

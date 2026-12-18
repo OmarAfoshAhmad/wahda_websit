@@ -3,6 +3,7 @@
 import prisma from "@/lib/prisma";
 import { requireActiveFacilitySession, hasPermission } from "@/lib/session-guard";
 import { updateBeneficiarySchema, createBeneficiarySchema } from "@/lib/validation";
+import { getAllowedCompanyIds } from "@/lib/company-scope";
 import { getCurrentInitialBalance } from "@/lib/initial-balance";
 import { matchCompanyByCardNumber } from "@/lib/insurance/company-matcher";
 import { getLedgerRemainingByBeneficiaryId } from "@/lib/ledger-balance";
@@ -27,56 +28,24 @@ export async function getBeneficiaryByCard(card_number: string) {
   }
 
   try {
+    const allowedCompanyIds = await getAllowedCompanyIds(session);
     const beneficiary = await prisma.beneficiary.findFirst({
       where: {
         card_number: { equals: normalizedCardNumber, mode: "insensitive" },
         deleted_at: null,
+        OR: [{ company_id: { in: allowedCompanyIds } }, { company_id: null }],
       },
-      include: {
-        company: true,
-      },
+      select: { id: true, name: true, card_number: true, status: true, total_balance: true },
     });
 
-    if (!beneficiary) {
-      return { error: "المستفيد غير موجود" };
-    }
+    if (!beneficiary) return { error: "المستفيد غير موجود" };
 
-    if (!beneficiary.company_id) {
-      const companies = await prisma.insuranceCompany.findMany({
-        where: { is_active: true, card_pattern: { not: null } },
-      });
-      for (const comp of companies) {
-        if (comp.card_pattern && new RegExp(comp.card_pattern).test(beneficiary.card_number)) {
-          await prisma.beneficiary.update({
-            where: { id: beneficiary.id },
-            data: { company_id: comp.id },
-          });
-          beneficiary.company_id = comp.id;
-          beneficiary.company = comp as any;
-          break;
-        }
-      }
-    }
-
-    const derivedRemaining = await getLedgerRemainingByBeneficiaryId(
-      beneficiary.id,
-      Number(beneficiary.total_balance)
-    );
-
+    const totalBalance = Number(beneficiary.total_balance);
     return {
       beneficiary: {
         ...beneficiary,
-        total_balance: Number(beneficiary.total_balance),
-        remaining_balance: derivedRemaining,
-        company: beneficiary.company ? {
-          ...beneficiary.company,
-          dental_ceiling: beneficiary.company.dental_ceiling ? Number(beneficiary.company.dental_ceiling) : null,
-          dental_coverage: Number(beneficiary.company.dental_coverage),
-          general_ceiling: beneficiary.company.general_ceiling ? Number(beneficiary.company.general_ceiling) : null,
-          general_coverage: Number(beneficiary.company.general_coverage),
-          medicine_ceiling: beneficiary.company.medicine_ceiling ? Number(beneficiary.company.medicine_ceiling) : null,
-          medicine_coverage: Number(beneficiary.company.medicine_coverage),
-        } : null
+        total_balance: totalBalance,
+        remaining_balance: await getLedgerRemainingByBeneficiaryId(beneficiary.id, totalBalance),
       },
     };
   } catch (error: unknown) {
@@ -109,6 +78,7 @@ export async function createBeneficiary(data: {
   const initialBalance = await getCurrentInitialBalance();
 
   try {
+    const allowedCompanyIds = await getAllowedCompanyIds(session);
     await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${normalizedCardNumber}))`;
 
@@ -140,6 +110,7 @@ export async function createBeneficiary(data: {
         }),
       );
       const companyId = requestedCompanyId ?? inferredCompany?.id;
+      if (companyId && !allowedCompanyIds.includes(companyId)) throw new Error("COMPANY_NOT_FOUND");
       if (companyId) {
         const targetCompany = await tx.insuranceCompany.findFirst({
           where: { id: companyId, deleted_at: null, is_active: true },
@@ -227,11 +198,21 @@ export async function updateBeneficiary(data: {
   const normalizedName = normalizePersonName(payload.name);
   const parsedBirthDate = utils.parseBirthDate(payload.birth_date);
 
+  const changesFinancialFields = payload.total_balance !== undefined || payload.remaining_balance !== undefined || payload.custom_ceilings !== undefined;
+  if (changesFinancialFields && !hasPermission(session, "manage_companies")) {
+    return { error: "تعديل الرصيد والسقوف يتطلب صلاحية إدارة الشركات" };
+  }
+
   try {
+    const allowedCompanyIds = await getAllowedCompanyIds(session);
     await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Beneficiary" WHERE id = ${payload.id} FOR UPDATE`;
       const oldRecord = await tx.beneficiary.findUnique({
-        where: { id: payload.id, deleted_at: null },
+        where: {
+          id: payload.id,
+          deleted_at: null,
+          OR: [{ company_id: { in: allowedCompanyIds } }, { company_id: null }],
+        },
         select: {
           name: true,
           card_number: true,

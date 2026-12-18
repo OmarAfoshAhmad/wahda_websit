@@ -1,15 +1,25 @@
 import { roundCurrency } from "@/lib/money";
 import prisma from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { assertBeneficiaryBalanceInvariant, settleBeneficiaryBalance } from "@/lib/tx-balance-guard";
 
 type TxClient = Omit<typeof prisma, "$connect" | "$disconnect" | "$on" | "$transaction" | "$use" | "$extends">;
+
+export function transactionCompanyScope(allowedCompanyIds: string[]): Pick<Prisma.TransactionWhereInput, "OR"> {
+  return {
+    OR: [
+      { company_id: { in: allowedCompanyIds } },
+      { company_id: null, beneficiary: { OR: [{ company_id: { in: allowedCompanyIds } }, { company_id: null }] } },
+    ],
+  };
+}
 
 /**
  * نواة إلغاء حركة مالية داخل معاملة قائمة: قفل الحركة والمستفيد، تعليم الحركة ملغاة، إعادة حساب الرصيد من الدفتر،
  * وإنشاء حركة إلغاء عاكسة للسقف. يستخدمها إلغاء الحركات العام وإلغاء صرف الصيدلية حتى لا يتكرر منطق المحاسبة.
  * ترمي TX_NOT_FOUND أو TX_ALREADY_CANCELLED أو TX_IS_CANCELLATION.
  */
-export async function cancelTransactionInTx(tx: TxClient, transactionId: string, actor: { id: string; username: string }) {
+export async function cancelTransactionInTx(tx: TxClient, transactionId: string, actor: { id: string; username: string }, allowedCompanyIds?: string[]) {
   // 1. قفل الحركة أولاً بحزم لمنع ثغرة TOCTOU والاسترجاع المزدوج
   const lockedTx = await tx.$queryRaw<Array<{ is_cancelled: boolean; type: string }>>`
     SELECT is_cancelled, type FROM "Transaction"
@@ -21,14 +31,6 @@ export async function cancelTransactionInTx(tx: TxClient, transactionId: string,
     throw new Error("TX_NOT_FOUND");
   }
 
-  if (lockedTx[0].is_cancelled) {
-    throw new Error("TX_ALREADY_CANCELLED");
-  }
-
-  if (lockedTx[0].type === "CANCELLATION") {
-    throw new Error("TX_IS_CANCELLATION");
-  }
-
   // القراءة الآن آمنة تماماً لأن الحركة مقفلة باسم هذا الـ Request
   const transaction = await tx.transaction.findUnique({
     where: { id: transactionId },
@@ -38,6 +40,10 @@ export async function cancelTransactionInTx(tx: TxClient, transactionId: string,
   if (!transaction) {
     throw new Error("TX_NOT_FOUND");
   }
+  const companyId = transaction.company_id ?? transaction.beneficiary.company_id;
+  if (companyId && allowedCompanyIds && !allowedCompanyIds.includes(companyId)) throw new Error("TX_NOT_FOUND");
+  if (lockedTx[0].is_cancelled) throw new Error("TX_ALREADY_CANCELLED");
+  if (lockedTx[0].type === "CANCELLATION") throw new Error("TX_IS_CANCELLATION");
 
   const amount = Number(transaction.amount);
 

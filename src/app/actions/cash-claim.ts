@@ -2,6 +2,7 @@
 
 import prisma from "@/lib/prisma";
 import { requireActiveFacilitySession, hasPermission } from "@/lib/session-guard";
+import { getAllowedCompanyIds } from "@/lib/company-scope";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { revalidatePath } from "next/cache";
 import { logger } from "@/lib/logger";
@@ -18,6 +19,7 @@ import { getCappedConsumption, type WalletType } from "@/lib/insurance/consumpti
 import { getFiscalYear } from "@/lib/insurance/fiscal-year";
 import { resolveWalletPolicy } from "@/lib/insurance/policy";
 import { WAHDA_BANK_COMPANY_ID } from "@/lib/constants";
+import { familySuffixRegex } from "./beneficiary/utils";
 
 // ─── نوع بيانات عضو العائلة ─────────────────────────────────────────
 export type FamilyMember = {
@@ -49,6 +51,7 @@ export async function lookupFamily(query: string): Promise<{
   if (rateLimitError) return { error: rateLimitError };
 
   const normalized = normalizeCardInput(trimmed);
+  const canReadWahda = (await getAllowedCompanyIds(session)).includes(WAHDA_BANK_COMPANY_ID);
 
   // البحث عن المستفيد بالاسم أو رقم البطاقة مقيداً بمصرف الوحدة أو بدون شركة
   const beneficiary = await prisma.beneficiary.findFirst({
@@ -73,7 +76,7 @@ export async function lookupFamily(query: string): Promise<{
         },
         {
           OR: [
-            { company_id: WAHDA_BANK_COMPANY_ID },
+            ...(canReadWahda ? [{ company_id: WAHDA_BANK_COMPANY_ID }] : []),
             { company_id: null }
           ]
         }
@@ -89,8 +92,6 @@ export async function lookupFamily(query: string): Promise<{
   // استخراج رقم العائلة الأساسي
   const baseCard = extractBaseCard(beneficiary.card_number.toUpperCase());
 
-  // PERF-01 FIX: استعلام مباشر بدل جلب كل المستفيدين وتصفيتهم في الذاكرة
-  // يستخدم LIKE على أول N حرف لتصفية أفراد العائلة مباشرة في قاعدة البيانات
   const familyMembers = (await prisma.$queryRaw<Array<{
     id: string;
     card_number: string;
@@ -101,8 +102,8 @@ export async function lookupFamily(query: string): Promise<{
     SELECT id, card_number, name, remaining_balance::float8, status
     FROM "Beneficiary"
     WHERE deleted_at IS NULL
-      AND ("company_id" = '${WAHDA_BANK_COMPANY_ID}' OR "company_id" IS NULL)
-      AND UPPER(card_number) LIKE ${baseCard + "%"}
+      AND (company_id IS NULL OR (${canReadWahda} AND company_id = ${WAHDA_BANK_COMPANY_ID}))
+      AND (UPPER(card_number) = ${baseCard} OR UPPER(card_number) ~ ${familySuffixRegex(baseCard)})
     ORDER BY remaining_balance DESC
     LIMIT 50
   `).map((m) => ({
@@ -158,7 +159,10 @@ export async function executeCashClaim(input: {
     if (!id) {
       return { error: "يوجد مستفيد غير صالح في التوزيع" };
     }
-    mergedMap.set(id, roundCurrency((mergedMap.get(id) ?? 0) + Number(alloc.amount ?? 0)));
+    if (!Number.isSafeInteger(alloc.amount) || alloc.amount <= 0) {
+      return { error: "يجب أن يكون كل مبلغ في التوزيع عددًا صحيحًا موجبًا" };
+    }
+    mergedMap.set(id, (mergedMap.get(id) ?? 0) + alloc.amount);
   }
   const normalizedAllocations: ClaimAllocation[] = [...mergedMap.entries()].map(([beneficiary_id, amount]) => ({
     beneficiary_id,
@@ -167,7 +171,7 @@ export async function executeCashClaim(input: {
 
   // التحقق من أن كل المبالغ صحيحة
   for (const alloc of normalizedAllocations) {
-    if (!Number.isFinite(alloc.amount) || alloc.amount <= 0) {
+    if (!Number.isSafeInteger(alloc.amount) || alloc.amount <= 0) {
       return { error: "يوجد مبلغ غير صالح في التوزيع" };
     }
     // لا نسمح بأجزاء عشرية
@@ -209,8 +213,10 @@ export async function executeCashClaim(input: {
   }
 
   try {
+    const allowedCompanyIds = await getAllowedCompanyIds(session);
     const result = await prisma.$transaction(async (tx) => {
-      if (cashClaimKey && normalizedAllocations.length > 0) {
+      if (cashClaimKey) {
+        await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${cashClaimKey}, 0))`;
         const existing = await tx.transaction.findFirst({
           where: { idempotency_key: { startsWith: `${cashClaimKey}:` } },
           select: { id: true },
@@ -236,6 +242,8 @@ export async function executeCashClaim(input: {
         FROM "Beneficiary" 
         WHERE id = ANY(${beneficiaryIds}::text[])
         AND "deleted_at" IS NULL
+        AND (company_id IS NULL OR company_id = ANY(${allowedCompanyIds}::text[]))
+        ORDER BY id
         FOR UPDATE
       `;
 
@@ -358,6 +366,9 @@ export async function executeCashClaim(input: {
           },
         });
 
+        if (!transaction.policy_period_id) {
+          throw new Error("لا توجد وثيقة نشطة لتسجيل المطالبة النقدية");
+        }
         await settleBeneficiaryBalance(tx, alloc.beneficiary_id, { completedVia: "MANUAL" });
 
         const notification = await tx.notification.create({
@@ -405,7 +416,8 @@ export async function executeCashClaim(input: {
       );
 
       return results;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      // تُقرأ بيانات الطلب بعد قفل المعرّف، ويُحسب الرصيد بعد قفل صفوف المستفيدين.
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 
     // إرسال إشعارات لكل مستفيد
     for (const r of result) {

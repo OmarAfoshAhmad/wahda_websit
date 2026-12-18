@@ -1,6 +1,7 @@
 "use server";
 
 import prisma from "@/lib/prisma";
+import { getAllowedCompanyIds } from "@/lib/company-scope";
 import { deductionSchema } from "@/lib/validation";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { revalidatePath } from "next/cache";
@@ -124,6 +125,7 @@ export async function deductBalance(formData: {
   const idempotencyKey = buildIdempotencyKey("deduct", session.id, formData.requestId);
 
   try {
+    const allowedCompanyIds = await getAllowedCompanyIds(session);
     const result = await prisma.$transaction(async (tx) => {
       if (idempotencyKey) {
         const existing = await tx.transaction.findUnique({
@@ -190,6 +192,9 @@ export async function deductBalance(formData: {
       if (!companyId) {
         const companyMatch = await findCompanyByCardNumber(beneficiary.card_number);
         companyId = companyMatch?.id || null;
+      }
+      if (companyId && !allowedCompanyIds.includes(companyId)) {
+        throw new Error("غير مصرح بإجراء خصم لهذه الشركة");
       }
 
       // قيد عزل صارم: الخدمات الطبية العامة (دواء وكشف عام) مقصورة على منتسبي مصرف الوحدة فقط
@@ -410,6 +415,9 @@ export async function deductBalance(formData: {
       });
 
       // 3.0 تسوية الرصيد من الدفتر (الخدمات المعزولة لا تغيّره، فتعود بنفس القيمة)
+      if (touchesBaseBalance && !transaction.policy_period_id) {
+        throw new Error("لا توجد وثيقة نشطة لتسجيل الخصم");
+      }
       const settled = touchesBaseBalance
         ? await settleBeneficiaryBalance(tx, beneficiary.id, { completedVia: "MANUAL" })
         : { balanceBefore: ledgerBefore, balanceAfter: ledgerBefore, statusBefore: beneficiary.status, statusAfter: beneficiary.status };

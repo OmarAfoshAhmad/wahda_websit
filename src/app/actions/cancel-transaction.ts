@@ -6,7 +6,8 @@ import { logger } from "@/lib/logger";
 import { deleteCancellationTransaction } from "@/app/actions/restore-transaction";
 import { roundCurrency } from "@/lib/money";
 import { calculateBeneficiaryBalance, assertBeneficiaryBalanceInvariant } from "@/lib/tx-balance-guard";
-import { cancelTransactionInTx } from "@/lib/transaction-cancel";
+import { cancelTransactionInTx, transactionCompanyScope } from "@/lib/transaction-cancel";
+import { getAllowedCompanyIds } from "@/lib/company-scope";
 
 import { requireActiveFacilitySession, hasPermission } from "@/lib/session-guard";
 
@@ -33,8 +34,9 @@ export async function cancelTransaction(transactionId: string) {
       balance_after: number;
     } | null = null;
 
+    const allowedCompanyIds = await getAllowedCompanyIds(session);
     await prisma.$transaction(async (tx) => {
-      const result = await cancelTransactionInTx(tx, transactionId, { id: session.id, username: session.username });
+      const result = await cancelTransactionInTx(tx, transactionId, { id: session.id, username: session.username }, allowedCompanyIds);
       createdCancellationId = result.cancellationId;
       details = result.details;
     });
@@ -73,8 +75,12 @@ export async function bulkTransactionSelectionAction(formData: FormData): Promis
   }
 
   try {
+    const allowedCompanyIds = await getAllowedCompanyIds(session);
     const selected = await prisma.transaction.findMany({
-      where: { id: { in: ids } },
+      where: {
+        id: { in: ids },
+        ...transactionCompanyScope(allowedCompanyIds),
+      },
       select: {
         id: true,
         amount: true,

@@ -1,3 +1,4 @@
+import { BASE_BALANCE_SPENT_SUM_SQL } from "@/lib/base-balance-ledger";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getSessionWithFreshPermissions } from "@/lib/session-guard";
@@ -33,6 +34,7 @@ type DuplicateMovementRow = {
   beneficiary_id: string;
   beneficiary_name: string;
   card_number: string;
+  facility_names: string[];
   type: string;
   amount: number;
   movement_day: Date;
@@ -225,6 +227,7 @@ export default async function DbAnomaliesPage() {
         t.beneficiary_id,
         b.name AS beneficiary_name,
         b.card_number,
+        ARRAY_AGG(DISTINCT f.name ORDER BY f.name) AS facility_names,
         t.type,
         t.amount::float8 AS amount,
         (t.created_at AT TIME ZONE 'Africa/Tripoli')::date AS movement_day,
@@ -233,6 +236,7 @@ export default async function DbAnomaliesPage() {
         MAX(t.created_at) AS last_created_at
       FROM "Transaction" t
       JOIN "Beneficiary" b ON b.id = t.beneficiary_id
+      JOIN "Facility" f ON f.id = t.facility_id
       WHERE t.is_cancelled = false
         AND t.type <> 'CANCELLATION'
       GROUP BY
@@ -328,16 +332,10 @@ export default async function DbAnomaliesPage() {
         b.total_balance::float8 AS total_balance,
         b.remaining_balance::float8 AS stored_remaining,
         GREATEST(0,
-          b.total_balance - COALESCE(
-            SUM(CASE WHEN t.is_cancelled = false AND t.type <> 'CANCELLATION' THEN t.amount ELSE 0 END),
-            0
-          )
+          b.total_balance - ${BASE_BALANCE_SPENT_SUM_SQL}
         )::float8 AS computed_remaining,
         (b.remaining_balance - GREATEST(0,
-          b.total_balance - COALESCE(
-            SUM(CASE WHEN t.is_cancelled = false AND t.type <> 'CANCELLATION' THEN t.amount ELSE 0 END),
-            0
-          )
+          b.total_balance - ${BASE_BALANCE_SPENT_SUM_SQL}
         ))::float8 AS drift
       FROM "Beneficiary" b
       LEFT JOIN "Transaction" t ON t.beneficiary_id = b.id
@@ -345,18 +343,12 @@ export default async function DbAnomaliesPage() {
       GROUP BY b.id, b.name, b.card_number, b.status, b.total_balance, b.remaining_balance
       HAVING ABS(
         b.remaining_balance - GREATEST(0,
-          b.total_balance - COALESCE(
-            SUM(CASE WHEN t.is_cancelled = false AND t.type <> 'CANCELLATION' THEN t.amount ELSE 0 END),
-            0
-          )
+          b.total_balance - ${BASE_BALANCE_SPENT_SUM_SQL}
         )
       ) > 0.01
       ORDER BY ABS(
         b.remaining_balance - GREATEST(0,
-          b.total_balance - COALESCE(
-            SUM(CASE WHEN t.is_cancelled = false AND t.type <> 'CANCELLATION' THEN t.amount ELSE 0 END),
-            0
-          )
+          b.total_balance - ${BASE_BALANCE_SPENT_SUM_SQL}
         )
       ) DESC
       LIMIT 300
@@ -771,6 +763,7 @@ export default async function DbAnomaliesPage() {
                 <tr className="border-b bg-slate-50 text-right">
                   <th className="p-2">المستفيد</th>
                   <th className="p-2">البطاقة</th>
+                  <th className="p-2">المرفق</th>
                   <th className="p-2">النوع</th>
                   <th className="p-2">القيمة</th>
                   <th className="p-2">اليوم</th>
@@ -786,6 +779,7 @@ export default async function DbAnomaliesPage() {
                   >
                     <td className="p-2">{row.beneficiary_name}</td>
                     <td className="p-2">{row.card_number}</td>
+                    <td className="p-2">{row.facility_names.join("، ")}</td>
                     <td className="p-2">{row.type}</td>
                     <td className="p-2"><Num value={row.amount} /></td>
                     <td className="p-2">{formatDateTripoli(row.movement_day, "en-GB")}</td>

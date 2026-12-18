@@ -1139,6 +1139,7 @@ export default async function PhysiotherapyCompanyPage({
 
                                 {canEditBen && (
                                   <BeneficiaryEditModal
+                                    canEditFinancials={hasPermission(session, "manage_companies")}
                                     iconOnly
                                     beneficiary={{
                                       id: beneficiary.id,
@@ -1289,6 +1290,7 @@ export default async function PhysiotherapyCompanyPage({
 
                                       {canEditBen && (
                                         <BeneficiaryEditModal
+                                          canEditFinancials={hasPermission(session, "manage_companies")}
                                           iconOnly
                                           beneficiary={{
                                             id: beneficiary.id,

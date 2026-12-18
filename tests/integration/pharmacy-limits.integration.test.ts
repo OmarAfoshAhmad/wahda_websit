@@ -10,6 +10,7 @@ import {
   editPharmacyDispense,
   getPharmacyBeneficiaryWorkspace,
   reservePharmacyPrescriptionItems,
+  restorePharmacyDispenses,
 } from "@/app/actions/pharmacy";
 import { ACTIVE_DISPENSE, getPharmacyUsage } from "@/lib/pharmacy/summary";
 import { setBeneficiaryChemicalEnabled, listPharmacyFamilies } from "@/app/actions/pharmacy-beneficiaries";
@@ -299,7 +300,22 @@ describe("pharmacy limits against a real database", () => {
     expect(first.error).toBeUndefined();
     expect((await chronic()).error).toMatch(/يُسمح بصرفه مجددًا/);
     expect((await cancelPharmacyDispense(first.dispenseId!, "اختبار")).success).toBe(true);
+    await prisma.servicePolicy.update({ where: { id: policyId }, data: { pharmacy_config: { update: { chronic_ceiling: 30 } } } });
+    try {
+      expect(await restorePharmacyDispenses([first.dispenseId!])).toMatchObject({
+        done: 0,
+        failed: [{ id: first.dispenseId, error: expect.stringContaining("تتجاوز سقف الأدوية") }],
+      });
+    } finally {
+      await prisma.servicePolicy.update({ where: { id: policyId }, data: { pharmacy_config: { update: { chronic_ceiling: null } } } });
+    }
+    expect(await restorePharmacyDispenses([first.dispenseId!])).toMatchObject({ done: 1, failed: [] });
+    expect((await cancelPharmacyDispense(first.dispenseId!, "اختبار")).success).toBe(true);
     expect((await chronic()).error).toBeUndefined();
+    expect(await restorePharmacyDispenses([first.dispenseId!])).toMatchObject({
+      done: 0,
+      failed: [{ id: first.dispenseId, error: expect.stringContaining("موعد صرف دواء مزمن") }],
+    });
 
     // دواء غير مرتبط بالمستفيد مرفوض
     const formData = new FormData();

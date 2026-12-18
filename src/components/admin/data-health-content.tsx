@@ -3,7 +3,6 @@ import prisma from "@/lib/prisma";
 import { formatDateTripoli } from "@/lib/datetime";
 import { AlertTriangle } from "lucide-react";
 import { UnlinkedCorrectionsFixButton } from "./unlinked-corrections-fix-button";
-import { DuplicateMovementsFixButton } from "./duplicate-movements-fix-button";
 import { InvalidPasswordFacilitiesFixButton } from "./invalid-password-facilities-fix-button";
 import { DeletedFacilitiesFixButton } from "./deleted-facilities-fix-button";
 import { FixBalancesButton } from "./fix-balances-button";
@@ -42,6 +41,7 @@ type DuplicateMovementRow = {
   beneficiary_id: string;
   beneficiary_name: string;
   card_number: string;
+  facility_names: string[];
   type: string;
   amount: number;
   movement_day: Date;
@@ -255,6 +255,7 @@ export async function DataHealthContent({
           t.beneficiary_id,
           b.name AS beneficiary_name,
           b.card_number,
+          ARRAY_AGG(DISTINCT f.name ORDER BY f.name) AS facility_names,
           t.type,
           t.amount::float8 AS amount,
           (t.created_at AT TIME ZONE 'Africa/Tripoli')::date AS movement_day,
@@ -263,6 +264,7 @@ export async function DataHealthContent({
           MAX(t.created_at) AS last_created_at
         FROM "Transaction" t
         JOIN "Beneficiary" b ON b.id = t.beneficiary_id
+        JOIN "Facility" f ON f.id = t.facility_id
         WHERE t.is_cancelled = false
           AND t.company_id = ${companyId}
           AND t.type <> 'CANCELLATION'
@@ -705,10 +707,7 @@ export async function DataHealthContent({
     )
     : duplicateImports;
 
-  const duplicateMovementsCandidateCount = duplicateMovements.reduce(
-    (sum, row) => sum + Math.max(0, Number(row.duplicate_count ?? 0) - 1),
-    0
-  );
+
   const filteredParentCardPatternRows = hasSearchQuery
     ? parentCardPatternRows.filter(
       (row) =>
@@ -1151,13 +1150,14 @@ export async function DataHealthContent({
 
       {showGeneralSections && (
       <Section title="تكرارات الحركات للمستفيدين" count={filteredDuplicateMovements.length}>
-        <DuplicateMovementsFixButton initialCount={duplicateMovementsCandidateCount} />
+        <p className="text-sm text-slate-500">راجع تفاصيل الحركة في سجل الحركات قبل إلغائها.</p>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="border-b bg-slate-50 text-right dark:border-slate-700 dark:bg-slate-800/60">
                 <th className="p-2">المستفيد</th>
                 <th className="p-2">البطاقة</th>
+                <th className="p-2">المرفق</th>
                 <th className="p-2">النوع</th>
                 <th className="p-2">القيمة</th>
                 <th className="p-2">اليوم</th>
@@ -1169,6 +1169,7 @@ export async function DataHealthContent({
                 <tr key={`${row.beneficiary_id}-${row.type}-${row.amount}-${row.movement_day.toISOString()}`} className="border-b dark:border-slate-800">
                   <td className="p-2">{row.beneficiary_name}</td>
                   <td className="p-2">{row.card_number}</td>
+                  <td className="p-2">{row.facility_names.join("، ")}</td>
                   <td className="p-2">{row.type}</td>
                   <td className="p-2"><Num value={row.amount} /></td>
                   <td className="p-2">{formatDateTripoli(row.movement_day, "en-GB")}</td>

@@ -1083,14 +1083,60 @@ async function eachDispense(ids: string[], run: (dispenseId: string) => Promise<
  */
 export async function restorePharmacyDispenses(dispenseIds: string[]) {
   return eachDispense(dispenseIds, async (id) => {
-    const dispense = await prisma.pharmacyDispense.findUnique({ where: { id }, select: { id: true, company_id: true, transaction_id: true, prescription_id: true, status: true, transaction: { select: { is_cancelled: true } } } });
-    if (!dispense) return "الصرف غير موجود";
-    const access = await requirePharmacySession(dispense.company_id, "write");
+    const target = await prisma.pharmacyDispense.findUnique({ where: { id }, select: { company_id: true, beneficiary_id: true, transaction_id: true } });
+    if (!target) return "الصرف غير موجود";
+    const access = await requirePharmacySession(target.company_id, "write");
     if ("error" in access) return access.error ?? "غير مصرح";
     if (!hasPermission(access.session, "cancel_transactions")) return "الاستعادة تتطلب صلاحية إلغاء الحركات";
-    if (dispense.status !== "CANCELLED" && !dispense.transaction.is_cancelled) return "الحركة ليست ملغاة";
-    if (dispense.prescription_id) return "صرف وصفة: لا يُستعاد، اصرفه من جديد من نافذة الصرف";
     await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${target.transaction_id} FOR UPDATE`;
+      await lockBeneficiary(tx, target.beneficiary_id);
+      const dispense = await tx.pharmacyDispense.findUnique({
+        where: { id },
+        select: {
+          company_id: true, beneficiary_id: true, transaction_id: true, prescription_id: true,
+          status: true, medicine_category: true, created_at: true, gross_total: true,
+          transaction: { select: { is_cancelled: true } },
+          items: { select: { drug_id: true } },
+        },
+      });
+      if (!dispense) throw new PharmacyRuleError("الصرف غير موجود");
+      if (dispense.status !== "CANCELLED" && !dispense.transaction.is_cancelled) throw new PharmacyRuleError("الحركة ليست ملغاة");
+      if (dispense.prescription_id) throw new PharmacyRuleError("صرف وصفة: لا يُستعاد، اصرفه من جديد من نافذة الصرف");
+
+      const policy = await loadPharmacyPolicy(tx, dispense.company_id);
+      if (!policy?.pharmacy_config) throw new PharmacyRuleError("سياسة الصيدلية غير مهيأة");
+      const category = dispense.medicine_category;
+      const resolved = resolvePharmacyCategoryPolicy(policy, policy.pharmacy_config, category);
+      if (!resolved.enabled) throw new PharmacyRuleError("هذا النوع غير مفعل في سياسة الشركة");
+      const window = getPolicyYearWindow(dispense.created_at, resolved.policyYearStartMonth);
+      const usage = await getPharmacyConsumption(tx, dispense.beneficiary_id, category, window);
+      if ((resolved.categoryCeiling !== null && usage.category.plus(dispense.gross_total).gt(resolved.categoryCeiling)) ||
+          (resolved.overallCeiling !== null && usage.overall.plus(dispense.gross_total).gt(resolved.overallCeiling))) {
+        throw new PharmacyRuleError("الاستعادة تتجاوز سقف الأدوية في الفترة التأمينية للحركة");
+      }
+
+      if (category === "CHRONIC") {
+        const drugIds = dispense.items.flatMap(({ drug_id }) => drug_id ? [drug_id] : []);
+        if (!drugIds.length || drugIds.length !== dispense.items.length) throw new PharmacyRuleError("تعذر التحقق من أدوية الصرف المزمن");
+        const interval = policy.pharmacy_config.chronic_interval_days;
+        const nextEligible = getNextChronicEligibleDate(dispense.created_at, interval);
+        const lookback = new Date(dispense.created_at.getTime() - (interval + 1) * 86_400_000);
+        const [nearby, imported] = await Promise.all([
+          tx.pharmacyDispense.findMany({
+            where: { beneficiary_id: dispense.beneficiary_id, medicine_category: "CHRONIC", ...ACTIVE_DISPENSE, created_at: { gte: lookback, lt: nextEligible }, items: { some: { drug_id: { in: drugIds } } } },
+            select: { created_at: true },
+          }),
+          tx.beneficiaryChronicDrug.findMany({
+            where: { beneficiary_id: dispense.beneficiary_id, drug_id: { in: drugIds }, imported_last_dispensed_at: { gte: lookback, lt: nextEligible } },
+            select: { imported_last_dispensed_at: true },
+          }),
+        ]);
+        const dates = [...nearby.map((item) => item.created_at), ...imported.map((item) => item.imported_last_dispensed_at)];
+        const conflict = dates.some((date) => date && getNextChronicEligibleDate(date, interval) > dispense.created_at);
+        if (conflict) throw new PharmacyRuleError("الاستعادة تتعارض مع موعد صرف دواء مزمن مسجل");
+      }
+
       await tx.transaction.update({ where: { id: dispense.transaction_id }, data: { is_cancelled: false } });
       await tx.transaction.updateMany({ where: { original_transaction_id: dispense.transaction_id, type: "CANCELLATION" }, data: { is_cancelled: true } });
       await tx.pharmacyDispense.update({ where: { id }, data: { status: "COMPLETED", cancelled_at: null, cancellation_reason: null } });

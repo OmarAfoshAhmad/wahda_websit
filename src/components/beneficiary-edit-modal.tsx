@@ -20,9 +20,10 @@ interface BeneficiaryEditModalProps {
     custom_ceilings?: any;
   };
   iconOnly?: boolean;
+  canEditFinancials?: boolean;
 }
 
-export function BeneficiaryEditModal({ beneficiary, iconOnly = false }: BeneficiaryEditModalProps) {
+export function BeneficiaryEditModal({ beneficiary, iconOnly = false, canEditFinancials = false }: BeneficiaryEditModalProps) {
   const router = useRouter();
   const pathname = usePathname() || "";
   const searchParams = useSearchParams();
@@ -59,6 +60,10 @@ export function BeneficiaryEditModal({ beneficiary, iconOnly = false }: Benefici
   const onSave = () => {
     setError(null);
     const parsedRemaining = Number(remainingBalance);
+    const nextDentalCeiling = dentalCeiling.trim() === "" ? null : Number(dentalCeiling);
+    const nextOpticsCeiling = opticsCeiling.trim() === "" ? null : Number(opticsCeiling);
+    const ceilingsChanged = nextDentalCeiling !== (beneficiary.custom_ceilings?.DENTAL ?? null)
+      || nextOpticsCeiling !== (beneficiary.custom_ceilings?.OPTICS ?? null);
 
     if (!Number.isFinite(parsedRemaining)) {
       setError("يرجى إدخال رقم صحيح في حقل الرصيد المتبقي");
@@ -74,12 +79,14 @@ export function BeneficiaryEditModal({ beneficiary, iconOnly = false }: Benefici
           birth_date: birthDate,
           status,
           is_legacy_card: isLegacyCard,
-          ...(parsedRemaining !== initialRemainingBalance ? { remaining_balance: parsedRemaining } : {}),
-          custom_ceilings: {
-            ...beneficiary.custom_ceilings,
-            DENTAL: dentalCeiling.trim() === "" ? null : Number(dentalCeiling),
-            OPTICS: opticsCeiling.trim() === "" ? null : Number(opticsCeiling),
-          },
+          ...(canEditFinancials && parsedRemaining !== initialRemainingBalance ? { remaining_balance: parsedRemaining } : {}),
+          ...(canEditFinancials && ceilingsChanged ? {
+            custom_ceilings: {
+              ...beneficiary.custom_ceilings,
+              DENTAL: nextDentalCeiling,
+              OPTICS: nextOpticsCeiling,
+            },
+          } : {}),
         });
 
         if (result.error) {
@@ -154,6 +161,7 @@ export function BeneficiaryEditModal({ beneficiary, iconOnly = false }: Benefici
                   type="number"
                   min="0"
                   step="0.01"
+                  disabled={!canEditFinancials}
                   value={remainingBalance}
                   onChange={(e) => setRemainingBalance(e.target.value)}
                   className="h-10 text-right"
@@ -196,6 +204,7 @@ export function BeneficiaryEditModal({ beneficiary, iconOnly = false }: Benefici
                       min="0"
                       step="0.01"
                       placeholder="اتركه فارغاً لاستخدام سقف الشركة"
+                      disabled={!canEditFinancials}
                       value={dentalCeiling}
                       onChange={(e) => setDentalCeiling(e.target.value)}
                       className="h-10 text-right placeholder:text-[10px]"
@@ -208,6 +217,7 @@ export function BeneficiaryEditModal({ beneficiary, iconOnly = false }: Benefici
                       min="0"
                       step="0.01"
                       placeholder="اتركه فارغاً لاستخدام سقف الشركة"
+                      disabled={!canEditFinancials}
                       value={opticsCeiling}
                       onChange={(e) => setOpticsCeiling(e.target.value)}
                       className="h-10 text-right placeholder:text-[10px]"

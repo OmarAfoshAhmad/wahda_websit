@@ -234,102 +234,109 @@ export async function recalcBalancesAction(actor?: BackgroundActor, companyId?: 
   }
 
   try {
-    // جلب جميع المستفيدين النشطين
-    const beneficiaries = await prisma.beneficiary.findMany({
-      where: {
-        deleted_at: null,
-        ...(companyId ? { company_id: companyId } : {}),
-      },
-      select: {
-        id: true,
-        card_number: true,
-        name: true,
-        total_balance: true,
-        remaining_balance: true,
-        status: true,
-        completed_via: true,
-      },
-    });
-
-    // الحركات التي تستهلك السقف الأساسي فقط؛ محافظ الخدمات مستقلة.
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        beneficiary_id: { in: beneficiaries.map((b) => b.id) },
-        is_cancelled: false,
-        policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
-        type: { notIn: [...BASE_BALANCE_EXCLUDED_TRANSACTION_TYPES] },
-      },
-      select: { beneficiary_id: true, amount: true, actual_company_share: true },
-    });
-
-    // تجميع المبالغ المصروفة لكل مستفيد
-    const spentMap = new Map<string, number>();
-    for (const tx of transactions) {
-      const share = tx.actual_company_share != null ? Number(tx.actual_company_share) : Number(tx.amount);
-      spentMap.set(tx.beneficiary_id, (spentMap.get(tx.beneficiary_id) ?? 0) + share);
-    }
-
-    // حساب ما يحتاج تعديل
-    const changes: {
-      id: string;
-      remaining_balance: number;
-      status: string;
-      completed_via: string | null;
-      old_status: string;
-      drift: number;
-    }[] = [];
-
-    for (const ben of beneficiaries) {
-      const totalBalance = Number(ben.total_balance);
-      const currentRemaining = Number(ben.remaining_balance);
-      const totalSpent = spentMap.get(ben.id) ?? 0;
-      const correctRemaining = calculateBaseRemaining(totalBalance, totalSpent);
-      const drift = Math.abs(correctRemaining - currentRemaining);
-
-      if (drift <= 0.001) continue;
-
-      let correctStatus = ben.status;
-      if (ben.status !== "SUSPENDED") {
-        correctStatus = correctRemaining <= 0 ? "FINISHED" : "ACTIVE";
-      }
-
-      let correctCompletedVia = ben.completed_via;
-      if (correctStatus === "FINISHED" && ben.status !== "FINISHED") {
-        correctCompletedVia = "IMPORT";
-      } else if (correctStatus !== "FINISHED") {
-        correctCompletedVia = null;
-      }
-
-      changes.push({
-        id: ben.id,
-        remaining_balance: correctRemaining,
-        status: correctStatus,
-        completed_via: correctCompletedVia,
-        old_status: ben.status,
-        drift,
+    return await prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "Beneficiary"
+        WHERE deleted_at IS NULL
+          AND (${companyId ?? null}::text IS NULL OR company_id = ${companyId ?? null})
+        ORDER BY id
+        FOR UPDATE
+      `;
+      // جلب جميع المستفيدين النشطين
+      const beneficiaries = await tx.beneficiary.findMany({
+        where: {
+          deleted_at: null,
+          id: { in: locked.map(({ id }) => id) },
+        },
+        select: {
+          id: true,
+          card_number: true,
+          name: true,
+          total_balance: true,
+          remaining_balance: true,
+          status: true,
+          completed_via: true,
+        },
       });
-    }
 
-    if (changes.length === 0) {
-      return { success: true, fixed_count: 0, status_changes: 0, total_drift: 0 };
-    }
+      // الحركات التي تستهلك السقف الأساسي فقط؛ محافظ الخدمات مستقلة.
+      const transactions = await tx.transaction.findMany({
+        where: {
+          beneficiary_id: { in: beneficiaries.map((b) => b.id) },
+          is_cancelled: false,
+          policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
+          type: { notIn: [...BASE_BALANCE_EXCLUDED_TRANSACTION_TYPES] },
+        },
+        select: { beneficiary_id: true, amount: true, actual_company_share: true },
+      });
 
-    const status_changes = changes.filter((c) => c.status !== c.old_status).length;
-    const total_drift = changes.reduce((sum, c) => sum + c.drift, 0);
+      // تجميع المبالغ المصروفة لكل مستفيد
+      const spentMap = new Map<string, number>();
+      for (const tx of transactions) {
+        const share = tx.actual_company_share != null ? Number(tx.actual_company_share) : Number(tx.amount);
+        spentMap.set(tx.beneficiary_id, (spentMap.get(tx.beneficiary_id) ?? 0) + share);
+      }
 
-    // تطبيق التعديلات في transaction واحدة
-    await prisma.$transaction([
-      ...changes.map((c) =>
-        prisma.beneficiary.update({
-          where: { id: c.id },
+      // حساب ما يحتاج تعديل
+      const changes: {
+        id: string;
+        remaining_balance: number;
+        status: string;
+        completed_via: string | null;
+        old_status: string;
+        drift: number;
+      }[] = [];
+
+      for (const ben of beneficiaries) {
+        const totalBalance = Number(ben.total_balance);
+        const currentRemaining = Number(ben.remaining_balance);
+        const totalSpent = spentMap.get(ben.id) ?? 0;
+        const correctRemaining = calculateBaseRemaining(totalBalance, totalSpent);
+        const drift = Math.abs(correctRemaining - currentRemaining);
+
+        if (drift <= 0.001) continue;
+
+        let correctStatus = ben.status;
+        if (ben.status !== "SUSPENDED") {
+          correctStatus = correctRemaining <= 0 ? "FINISHED" : "ACTIVE";
+        }
+
+        let correctCompletedVia = ben.completed_via;
+        if (correctStatus === "FINISHED" && ben.status !== "FINISHED") {
+          correctCompletedVia = "IMPORT";
+        } else if (correctStatus !== "FINISHED") {
+          correctCompletedVia = null;
+        }
+
+        changes.push({
+          id: ben.id,
+          remaining_balance: correctRemaining,
+          status: correctStatus,
+          completed_via: correctCompletedVia,
+          old_status: ben.status,
+          drift,
+        });
+      }
+
+      if (changes.length === 0) {
+        return { success: true, fixed_count: 0, status_changes: 0, total_drift: 0 };
+      }
+
+      const status_changes = changes.filter((c) => c.status !== c.old_status).length;
+      const total_drift = changes.reduce((sum, c) => sum + c.drift, 0);
+
+      // تطبيق التعديلات في transaction واحدة
+      for (const change of changes) {
+        await tx.beneficiary.update({
+          where: { id: change.id },
           data: {
-            remaining_balance: c.remaining_balance,
-            status: c.status as "ACTIVE" | "FINISHED" | "SUSPENDED",
-            completed_via: c.completed_via as "IMPORT" | null | undefined,
+            remaining_balance: change.remaining_balance,
+            status: change.status as "ACTIVE" | "FINISHED" | "SUSPENDED",
+            completed_via: change.completed_via as "IMPORT" | null,
           },
-        }),
-      ),
-      prisma.auditLog.create({
+        });
+      }
+      await tx.auditLog.create({
         data: {
           user: session.username,
           action: AUDIT_ACTIONS.BALANCE_DRIFT_FIX,
@@ -339,10 +346,10 @@ export async function recalcBalancesAction(actor?: BackgroundActor, companyId?: 
             total_drift: roundCurrency(total_drift),
           },
         },
-      }),
-    ]);
+      });
 
-    return { success: true, fixed_count: changes.length, status_changes, total_drift: roundCurrency(total_drift) };
+      return { success: true, fixed_count: changes.length, status_changes, total_drift: roundCurrency(total_drift) };
+    }, { timeout: 60_000 });
   } catch (err) {
     console.error("[recalcBalancesAction]", err);
     return { success: false, fixed_count: 0, status_changes: 0, total_drift: 0, error: "حدث خطأ أثناء الإصلاح" };

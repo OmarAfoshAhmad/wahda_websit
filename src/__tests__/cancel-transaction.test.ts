@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { cancelTransaction } from '../app/actions/cancel-transaction';
 import prisma from '../lib/prisma';
 
+vi.mock('../lib/company-scope', () => ({ getAllowedCompanyIds: vi.fn().mockResolvedValue([]) }));
+
 vi.mock('../lib/prisma', () => ({
   default: {
     $transaction: vi.fn((callback) => callback(prisma)),
@@ -126,7 +128,8 @@ describe('cancelTransaction Action', () => {
   });
 
   it('rejects an already cancelled transaction', async () => {
-    (prisma.$queryRaw as any).mockResolvedValueOnce([{ is_cancelled: true, type: 'MEDICINE' }]);
+    vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([{ is_cancelled: true, type: 'MEDICINE' }]);
+    vi.mocked(prisma.transaction.findUnique).mockResolvedValueOnce({ ...baseTx, is_cancelled: true } as never);
 
     const result = await cancelTransaction('tx1');
 
@@ -136,9 +139,17 @@ describe('cancelTransaction Action', () => {
 
   it('rejects cancelling a cancellation row', async () => {
     (prisma.$queryRaw as any).mockResolvedValueOnce([{ is_cancelled: false, type: 'CANCELLATION' }]);
+    vi.mocked(prisma.transaction.findUnique).mockResolvedValueOnce(baseTx as never);
 
     const result = await cancelTransaction('tx1');
 
     expect(result.error).toBe('لا يمكن إلغاء معاملة إلغاء');
+  });
+
+  it('leaves transactions outside the company scope unchanged', async () => {
+    vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([{ is_cancelled: false, type: 'MEDICINE' }]);
+    vi.mocked(prisma.transaction.findUnique).mockResolvedValueOnce({ ...baseTx, company_id: 'other-company' } as never);
+    await expect(cancelTransaction('tx1')).resolves.toEqual({ error: 'المعاملة غير موجودة' });
+    expect(prisma.transaction.update).not.toHaveBeenCalled();
   });
 });

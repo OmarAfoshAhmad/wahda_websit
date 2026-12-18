@@ -485,6 +485,7 @@ export default async function BeneficiariesPage({
 
                             {canEdit && (
                               <BeneficiaryEditModal
+                                canEditFinancials={hasPermission(session, "manage_companies")}
                                 iconOnly
                                 beneficiary={{
                                   id: beneficiary.id,
@@ -642,6 +643,7 @@ export default async function BeneficiariesPage({
 
                                   {canEdit && (
                                     <BeneficiaryEditModal
+                                      canEditFinancials={hasPermission(session, "manage_companies")}
                                       iconOnly
                                       beneficiary={{
                                         id: beneficiary.id,

@@ -3,6 +3,7 @@ import { deductBalance } from '../app/actions/deduction';
 import prisma from '../lib/prisma';
 
 // Mocking dependencies
+vi.mock('../lib/company-scope', () => ({ getAllowedCompanyIds: vi.fn().mockResolvedValue([]) }));
 vi.mock('../lib/prisma', () => ({
   default: {
     $transaction: vi.fn((callback) => callback(prisma)),
@@ -114,7 +115,7 @@ describe('deductBalance Action', () => {
     ledger.total = 1000;
     ledger.spent = 500;
     (prisma.$queryRaw as any).mockResolvedValueOnce([mockBeneficiary]);
-    (prisma.transaction.create as any).mockResolvedValueOnce({ id: 'tx1', amount: 100.0, created_at: new Date() });
+    (prisma.transaction.create as any).mockResolvedValueOnce({ id: 'tx1', policy_period_id: 'active-policy', amount: 100.0, created_at: new Date() });
     (prisma.notification.create as any).mockResolvedValueOnce({ id: 'notif1' });
     (prisma.auditLog.create as any).mockResolvedValueOnce({ id: 'audit1' });
 
@@ -199,7 +200,7 @@ describe('deductBalance Action', () => {
     ledger.total = 100;
     ledger.spent = 0;
     (prisma.$queryRaw as any).mockResolvedValueOnce([mockBeneficiary]);
-    (prisma.transaction.create as any).mockResolvedValueOnce({ id: 'tx1', amount: 100.0, created_at: new Date() });
+    (prisma.transaction.create as any).mockResolvedValueOnce({ id: 'tx1', policy_period_id: 'active-policy', amount: 100.0, created_at: new Date() });
     (prisma.notification.create as any).mockResolvedValueOnce({ id: 'notif1' });
     (prisma.auditLog.create as any).mockResolvedValueOnce({ id: 'audit1' });
 

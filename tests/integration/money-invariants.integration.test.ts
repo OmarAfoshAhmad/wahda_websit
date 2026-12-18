@@ -6,6 +6,8 @@ import { updateTransactionEntry } from "@/app/actions/transaction";
 import { calculateBeneficiaryBalance } from "@/lib/tx-balance-guard";
 import { getCappedConsumption } from "@/lib/insurance/consumption";
 import { getFiscalYear } from "@/lib/insurance/fiscal-year";
+import { executeCashClaim } from "@/app/actions/cash-claim";
+import { recalcBalancesAction } from "@/app/actions/balance-health-actions";
 
 /**
  * اختبار الثبات المالي على قاعدة حقيقية:
@@ -22,6 +24,7 @@ vi.mock("@/lib/session-guard", () => ({
 }));
 vi.mock("@/lib/company-scope", () => ({
   assertCompanyAccessForSession: vi.fn(async () => undefined),
+  getAllowedCompanyIds: vi.fn(async () => [companyId]),
 }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: vi.fn(async () => null) }));
 vi.mock("@/lib/sse-notifications", () => ({ emitNotification: vi.fn() }));
@@ -38,6 +41,7 @@ let facilityId: string;
 let beneficiaryId: string;
 let dentalPolicyId: string;
 let createdServiceType = false;
+let createdGeneralPolicyId: string | undefined;
 
 async function assertMoneyInvariants(label: string) {
   const stored = await prisma.beneficiary.findUniqueOrThrow({
@@ -84,6 +88,16 @@ describe("money invariants across deduct / cancel / edit", () => {
     const databaseName = new URL(process.env.DATABASE_URL!).pathname.slice(1);
     expect(databaseName).toMatch(/test|testing|snapshot/i);
 
+    const generalPolicy = await prisma.policyPeriod.findFirst({ where: { company_id: null, status: "ACTIVE" } });
+    if (!generalPolicy) {
+      const year = new Date().getUTCFullYear();
+      const created = await prisma.policyPeriod.create({ data: {
+        name: `General test period ${SUFFIX}`, status: "ACTIVE",
+        starts_on: new Date(Date.UTC(year, 0, 1)), ends_on: new Date(Date.UTC(year, 11, 31)),
+      } });
+      createdGeneralPolicyId = created.id;
+    }
+
     let dentalType = await prisma.serviceType.findUnique({ where: { code: "DENTAL" } });
     if (!dentalType) {
       dentalType = await prisma.serviceType.create({ data: { code: "DENTAL", name: "الأسنان" } });
@@ -91,7 +105,7 @@ describe("money invariants across deduct / cancel / edit", () => {
     }
 
     const company = await prisma.insuranceCompany.create({
-      data: { name: `شركة اختبار الثبات ${SUFFIX}`, code: `INV${SUFFIX}`, is_active: true },
+      data: { name: `شركة اختبار الثبات ${SUFFIX}`, code: `INV${SUFFIX}`, is_active: true, medicine_coverage: 80 },
     });
     companyId = company.id;
 
@@ -151,6 +165,7 @@ describe("money invariants across deduct / cancel / edit", () => {
     await prisma.servicePolicy.delete({ where: { id: dentalPolicyId } });
     await prisma.insuranceCompany.delete({ where: { id: companyId } });
     if (createdServiceType) await prisma.serviceType.delete({ where: { code: "DENTAL" } });
+    if (createdGeneralPolicyId) await prisma.policyPeriod.delete({ where: { id: createdGeneralPolicyId } });
   });
 
   it("keeps stored balance and ceiling consumption equal to the ledger through the whole lifecycle", async () => {
@@ -228,5 +243,42 @@ describe("money invariants across deduct / cancel / edit", () => {
     expect(res.error).toMatch(/أكبر من الرصيد المتاح/);
     expect(await storedRemaining()).toBe(TOTAL_BALANCE);
     await assertMoneyInvariants("بعد رفض السحب فوق الرصيد");
+  });
+
+  it("charges a concurrent cash retry once and keeps the ledger exact during repair", async () => {
+    await prisma.beneficiary.update({ where: { id: beneficiaryId }, data: { company_id: companyId } });
+    const claim = {
+      invoiceTotal: 80, requestId: `retry-${SUFFIX}`,
+      allocations: [{ beneficiary_id: beneficiaryId, amount: 80 }],
+    };
+    const before = await prisma.transaction.count({ where: { beneficiary_id: beneficiaryId, type: "MEDICINE" } });
+    const claims = await Promise.all([executeCashClaim(claim), executeCashClaim(claim)]);
+    expect(claims.map(({ error }) => error)).toEqual([undefined, undefined]);
+    expect(claims.filter(({ success }) => success?.includes("الطلب منفذ مسبقاً"))).toHaveLength(1);
+    expect(await prisma.transaction.count({ where: { beneficiary_id: beneficiaryId, type: "MEDICINE" } })).toBe(before + 1);
+    const remaining = (await calculateBeneficiaryBalance(prisma, beneficiaryId)).remaining_balance;
+    expect(await storedRemaining()).toBe(remaining);
+
+    await prisma.beneficiary.update({ where: { id: beneficiaryId }, data: { remaining_balance: remaining + 20 } });
+    const [deduction, repair] = await Promise.all([
+      executeCashClaim({ ...claim, requestId: `repair-${SUFFIX}` }),
+      recalcBalancesAction(undefined, companyId),
+    ]);
+    expect(deduction.error).toBeUndefined();
+    expect(repair.success).toBe(true);
+    const debit = await prisma.transaction.findFirstOrThrow({ where: {
+      beneficiary_id: beneficiaryId,
+      idempotency_key: { startsWith: `cash-claim:${facilityId}:repair-${SUFFIX}:` },
+    } });
+    expect(Number(debit.amount)).toBe(80);
+    expect(Number(debit.actual_company_share)).toBe(64);
+    expect(await storedRemaining()).toBe(remaining - 64);
+    await assertMoneyInvariants("بعد تزامن الخصم مع تسوية الرصيد");
+
+    const cancellations = await Promise.all([cancelTransaction(debit.id), cancelTransaction(debit.id)]);
+    expect(cancellations.filter(({ success }) => success)).toHaveLength(1);
+    expect(await prisma.transaction.count({ where: { original_transaction_id: debit.id, type: "CANCELLATION" } })).toBe(1);
+    expect(await storedRemaining()).toBe(remaining);
+    await assertMoneyInvariants("بعد محاولة إلغاء الحركة نفسها بالتزامن");
   });
 });

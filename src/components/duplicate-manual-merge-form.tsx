@@ -239,6 +239,7 @@ export function DuplicateManualMergeForm({
                   <td className="py-1 px-2 text-slate-700 dark:text-slate-300 text-center">{m.transactionsCount}</td>
                   <td className="py-1 px-2">
                     <BeneficiaryEditModal
+                      canEditFinancials
                       beneficiary={{
                         id: m.id,
                         name: m.name,
