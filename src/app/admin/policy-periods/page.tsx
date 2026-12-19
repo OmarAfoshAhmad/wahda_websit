@@ -9,7 +9,7 @@ import { PolicyPeriodsClient } from "./client";
 export default async function PolicyPeriodsPage() {
   const session = await getSessionWithFreshPermissions();
   if (!session) redirect("/login");
-  if (!session.is_admin) redirect("/dashboard");
+  if (session.role_v2 !== "SUPER_ADMIN") redirect("/dashboard");
   const { periods } = await listPolicyPeriods();
 
   return (

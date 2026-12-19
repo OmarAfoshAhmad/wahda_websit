@@ -21,14 +21,19 @@ const fromDateSql = (startsOn: string) => Prisma.sql`((t.created_at AT TIME ZONE
 
 async function requireProgrammer() {
   const session = await getSessionWithFreshPermissions();
-  if (!session || !session.is_admin) return null;
+  if (session?.role_v2 !== "SUPER_ADMIN") return null;
   return session;
 }
 
 function parseDates(startsOn: string, endsOn: string) {
   if (!DATE_RE.test(startsOn) || !DATE_RE.test(endsOn)) return { error: "اكتب تاريخي البداية والنهاية" } as const;
   if (endsOn <= startsOn) return { error: "تاريخ النهاية يجب أن يكون بعد البداية" } as const;
-  return { start: new Date(`${startsOn}T00:00:00Z`), end: new Date(`${endsOn}T00:00:00Z`) } as const;
+  const start = new Date(`${startsOn}T00:00:00Z`);
+  const end = new Date(`${endsOn}T00:00:00Z`);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || iso(start) !== startsOn || iso(end) !== endsOn) {
+    return { error: "تاريخ الوثيقة غير صالح" } as const;
+  }
+  return { start, end } as const;
 }
 
 /** الشركات ووثائقها: النشطة لكل شركة مع عدد حركاتها، والمؤرشفة. */
@@ -150,17 +155,17 @@ export async function openNewPolicyPeriod(input: { companyId: string; name: stri
 
       const snapshots = await tx.$executeRaw`
         INSERT INTO "BeneficiaryPeriodSnapshot" (id, policy_period_id, beneficiary_id, company_id, card_number, name, status, completed_via, total_balance, remaining_balance, spent, service_usage)
-        SELECT 'snp_' || replace(gen_random_uuid()::text, '-', ''), ${active.id}, b.id, b.company_id, b.card_number, b.name, b.status::text, b.completed_via::text,
-               b.total_balance, b.remaining_balance + COALESCE(l.spent, 0), COALESCE(s.spent, 0), u.usage
+        SELECT 'snp_' || replace(gen_random_uuid()::text, '-', ''), ${active.id}, b.id, b.company_id, b.card_number, b.name,
+               CASE WHEN b.status = 'SUSPENDED' THEN 'SUSPENDED'
+                    WHEN b.total_balance <= COALESCE(s.spent, 0) THEN 'FINISHED'
+                    ELSE 'ACTIVE' END,
+               CASE WHEN b.status <> 'SUSPENDED' AND b.total_balance <= COALESCE(s.spent, 0) THEN b.completed_via END,
+               b.total_balance, GREATEST(0, b.total_balance - COALESCE(s.spent, 0)), COALESCE(s.spent, 0), u.usage
         FROM "Beneficiary" b
         LEFT JOIN LATERAL (
           SELECT ${BASE_BALANCE_SPENT_SUM_SQL} AS spent FROM "Transaction" t
           WHERE t.beneficiary_id = b.id AND t.policy_period_id = ${active.id} AND NOT (${fromDateSql(input.startsOn)})
         ) s ON true
-        LEFT JOIN LATERAL (
-          SELECT ${BASE_BALANCE_SPENT_SUM_SQL} AS spent FROM "Transaction" t
-          WHERE t.beneficiary_id = b.id AND t.policy_period_id = ${active.id} AND ${fromDateSql(input.startsOn)}
-        ) l ON true
         LEFT JOIN LATERAL (
           SELECT jsonb_object_agg(x.type, x.total) AS usage FROM (
             SELECT t.type::text AS type, SUM(COALESCE(t.actual_company_share, t.amount))::float8 AS total
@@ -242,17 +247,26 @@ export async function revertPolicyPeriodOpening(companyId: string, confirmName: 
       if (!previous) throw new Error("NO_PREVIOUS");
 
       await tx.$executeRaw`SELECT set_config('waad.skip_row_audit', '1', true)`;
-      const restored = await tx.$executeRaw`
-        UPDATE "Beneficiary" b
-        SET total_balance = s.total_balance, remaining_balance = s.remaining_balance,
-            status = s.status::"BeneficiaryStatus", completed_via = s.completed_via
-        FROM "BeneficiaryPeriodSnapshot" s
-        WHERE s.policy_period_id = ${previous.id} AND s.beneficiary_id = b.id
-      `;
       await tx.transaction.updateMany({ where: { policy_period_id: active.id }, data: { policy_period_id: previous.id } });
-      await tx.beneficiaryPeriodSnapshot.deleteMany({ where: { policy_period_id: previous.id } });
       await tx.policyPeriod.delete({ where: { id: active.id } });
       await tx.policyPeriod.update({ where: { id: previous.id }, data: { status: "ACTIVE", archived_at: null, archived_by: null } });
+      const restored = await tx.$executeRaw`
+        UPDATE "Beneficiary" b
+        SET total_balance = s.total_balance,
+            remaining_balance = GREATEST(0, s.total_balance - used.spent),
+            status = CASE WHEN s.status = 'SUSPENDED' THEN 'SUSPENDED'::"BeneficiaryStatus"
+                          WHEN s.total_balance <= used.spent THEN 'FINISHED'::"BeneficiaryStatus"
+                          ELSE 'ACTIVE'::"BeneficiaryStatus" END,
+            completed_via = CASE WHEN s.status <> 'SUSPENDED' AND s.total_balance <= used.spent THEN s.completed_via ELSE NULL END
+        FROM "BeneficiaryPeriodSnapshot" s
+        CROSS JOIN LATERAL (
+          SELECT ${BASE_BALANCE_SPENT_SUM_SQL} AS spent
+          FROM "Transaction" t
+          WHERE t.beneficiary_id = s.beneficiary_id
+        ) used
+        WHERE s.policy_period_id = ${previous.id} AND s.beneficiary_id = b.id AND b.company_id = ${companyId}
+      `;
+      await tx.beneficiaryPeriodSnapshot.deleteMany({ where: { policy_period_id: previous.id } });
       await recordAudit(session, "REVERT_POLICY_PERIOD", { removed_period: active, reactivated_period: { id: previous.id, name: previous.name }, restored_beneficiaries: restored }, { companyId, tx });
       return { restored, reactivated: previous.name };
     }, { timeout: 600_000, maxWait: 30_000 });

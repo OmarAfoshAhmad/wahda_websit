@@ -8,6 +8,7 @@ import { decryptBackup } from "@/lib/backup-crypto";
 import { backupSchema } from "@/lib/backup-validation";
 import { normalizeCardNumber, normalizePersonName } from "@/lib/normalize";
 import { roundCurrency } from "@/lib/money";
+import { BASE_BALANCE_SPENT_SUM_SQL } from "@/lib/base-balance-ledger";
 
 const MAX_BACKUP_SIZE = 100 * 1024 * 1024; // 100 MB
 const BATCH_SIZE = 100;
@@ -372,6 +373,38 @@ export async function processRestoreJob(jobId: string, username: string) {
 
     const backup = parsed.data;
     const { users, providers, transactions, audit_logs, notifications } = backup.data;
+    if (backup.scope === "company") throw new Error("استعادة ملف التطبيق تتطلب نسخة كاملة، وملف النسخة يخص شركة واحدة.");
+
+    await prisma.$transaction(async (tx) => {
+      if (backup.data.companies?.length) await tx.insuranceCompany.createMany({ data: backup.data.companies, skipDuplicates: true });
+      if (backup.data.service_types?.length) await tx.serviceType.createMany({ data: backup.data.service_types, skipDuplicates: true });
+      for (const period of backup.data.policy_periods ?? []) {
+        const existing = await tx.policyPeriod.findUnique({ where: { id: period.id } });
+        if (existing) {
+          if (existing.company_id !== period.company_id || existing.status !== period.status || existing.starts_on.getTime() !== period.starts_on.getTime() || existing.ends_on.getTime() !== period.ends_on.getTime()) {
+            throw new Error("تعارضت إحدى الوثائق الموجودة مع بيانات النسخة الاحتياطية");
+          }
+          continue;
+        }
+        if (period.status === "ACTIVE" && await tx.policyPeriod.count({ where: { company_id: period.company_id, status: "ACTIVE" } })) {
+          throw new Error("توجد وثيقة نشطة أخرى لإحدى الجهات في القاعدة المستهدفة");
+        }
+        await tx.policyPeriod.create({ data: period });
+      }
+
+      const companyIds = [...new Set([...providers, ...transactions].flatMap(({ company_id }) => company_id ? [company_id] : []))];
+      const periodIds = [...new Set([...transactions, ...(backup.data.policy_period_snapshots ?? [])].flatMap(({ policy_period_id }) => policy_period_id ? [policy_period_id] : []))];
+      const serviceIds = [...new Set(transactions.flatMap(({ service_type_id }) => service_type_id ? [service_type_id] : []))];
+      const [companyCount, periodCount, serviceCount] = await Promise.all([
+        tx.insuranceCompany.count({ where: { id: { in: companyIds } } }),
+        tx.policyPeriod.count({ where: { id: { in: periodIds } } }),
+        tx.serviceType.count({ where: { id: { in: serviceIds } } }),
+      ]);
+      if (companyCount !== companyIds.length || periodCount !== periodIds.length || serviceCount !== serviceIds.length) {
+        throw new Error("توجد حركات أو مستفيدون يشيرون إلى شركات أو وثائق أو خدمات غير موجودة");
+      }
+    });
+
 
     await throwIfCancelled(currentJob.id);
 
@@ -586,6 +619,7 @@ export async function processRestoreJob(jobId: string, username: string) {
                 birth_date: providerBirthDate,
                 status: normalizedStatus,
                 total_balance: totalBalance,
+                company_id: provider.company_id,
                 remaining_balance: remainingBalance,
                 ...(provider.pin_hash && !existing.pin_hash ? { pin_hash: provider.pin_hash } : {}),
                 deleted_at: provider.deleted_at ? new Date(provider.deleted_at) : null,
@@ -601,6 +635,7 @@ export async function processRestoreJob(jobId: string, username: string) {
                 name: normalizedProviderName,
                 birth_date: providerBirthDate,
                 total_balance: totalBalance,
+                company_id: provider.company_id,
                 remaining_balance: remainingBalance,
                 status: normalizedStatus,
                 pin_hash: provider.pin_hash ?? null,
@@ -684,6 +719,18 @@ export async function processRestoreJob(jobId: string, username: string) {
       });
     }
 
+    for (const snapshots of chunkRows(backup.data.policy_period_snapshots ?? [], BATCH_SIZE)) {
+      await throwIfCancelled(currentJob.id);
+      await prisma.beneficiaryPeriodSnapshot.createMany({
+        data: snapshots.map(({ service_usage, ...snapshot }) => ({
+          ...snapshot,
+          beneficiary_id: providerIdMap.get(snapshot.beneficiary_id) ?? snapshot.beneficiary_id,
+          service_usage: service_usage == null ? Prisma.DbNull : service_usage as Prisma.InputJsonValue,
+        })),
+        skipDuplicates: true,
+      });
+    }
+
     await updateProgress(currentJob.id, { currentPhase: "RESTORING_TRANSACTIONS" });
 
     for (const chunk of transactionChunks) {
@@ -734,6 +781,22 @@ export async function processRestoreJob(jobId: string, username: string) {
           facility_id: mappedFacilityId,
           amount: t.amount,
           type: t.type,
+          company_id: t.company_id,
+          policy_period_id: t.policy_period_id,
+          service_type_id: t.service_type_id,
+          idempotency_key: t.idempotency_key,
+          service_category: t.service_category,
+          actual_company_share: t.actual_company_share,
+          actual_patient_share: t.actual_patient_share,
+          original_company_share: t.original_company_share,
+          original_patient_share: t.original_patient_share,
+          ceiling_consumed: t.ceiling_consumed,
+          remaining_ceiling_before: t.remaining_ceiling_before,
+          remaining_ceiling_after: t.remaining_ceiling_after,
+          consumed_before: t.consumed_before,
+          consumed_after: t.consumed_after,
+          policy_snapshot: t.policy_snapshot == null ? Prisma.DbNull : t.policy_snapshot as Prisma.InputJsonValue,
+          calc_metadata: t.calc_metadata == null ? Prisma.DbNull : t.calc_metadata as Prisma.InputJsonValue,
           is_cancelled: t.is_cancelled,
           original_transaction_id: mappedOriginalTransactionId,
           created_at: new Date(t.created_at),
@@ -741,11 +804,15 @@ export async function processRestoreJob(jobId: string, username: string) {
       }
 
       if (rowsToInsert.length > 0) {
-        const result = await prisma.transaction.createMany({
-          data: rowsToInsert,
-          skipDuplicates: true,
+        restoredTransactions += await prisma.$transaction(async (tx) => {
+          const created = await tx.transaction.createManyAndReturn({ data: rowsToInsert, skipDuplicates: true, select: { id: true } });
+          const unassigned = new Set(rowsToInsert.filter((row) => row.policy_period_id === null).map(({ id }) => id));
+          const unassignedIds = created.filter(({ id }) => unassigned.has(id)).map(({ id }) => id);
+          if (unassignedIds.length) {
+            await tx.transaction.updateMany({ where: { id: { in: unassignedIds } }, data: { policy_period_id: null } });
+          }
+          return created.length;
         });
-        restoredTransactions += result.count;
       }
 
       completedSteps++;
@@ -755,6 +822,21 @@ export async function processRestoreJob(jobId: string, username: string) {
         addedTransactions: restoredTransactions,
         skippedTransactions,
       });
+    }
+
+    // قد تأتي الحركة الأصلية في دفعة لاحقة، لذلك نعيد ربط الإلغاءات بعد إدراج الحركات كلها.
+    for (const chunk of transactionChunks) {
+      await throwIfCancelled(currentJob.id);
+      const links = chunk.flatMap((row) => row.original_transaction_id
+        ? [Prisma.sql`(${row.id}, ${row.original_transaction_id})`] : []);
+      if (!links.length) continue;
+      await prisma.$executeRaw`
+        UPDATE "Transaction" AS correction SET original_transaction_id = original.id
+        FROM (VALUES ${Prisma.join(links)}) AS link(correction_id, original_id)
+        JOIN "Transaction" AS original ON original.id = link.original_id
+        WHERE correction.id = link.correction_id AND correction.id <> original.id
+          AND correction.beneficiary_id = original.beneficiary_id AND correction.original_transaction_id IS NULL
+      `;
     }
 
     await updateProgress(currentJob.id, { currentPhase: "RESTORING_AUDIT_LOGS" });
@@ -854,6 +936,8 @@ export async function processRestoreJob(jobId: string, username: string) {
 
     completedSteps++;
 
+    await recalcBalancesAfterRestore();
+
     const completedJob = await prisma.restoreJob.update({
       where: { id: currentJob.id },
       data: {
@@ -901,13 +985,6 @@ export async function processRestoreJob(jobId: string, username: string) {
       where: { id: currentJob.id },
       data: { encrypted_payload: Buffer.alloc(0) },
     });
-
-    // إعادة حساب الأرصدة لضمان التطابق بين remaining_balance والحركات الفعلية
-    try {
-      await recalcBalancesAfterRestore();
-    } catch (recalcErr) {
-      logger.error("Recalc balances after restore failed", { error: String(recalcErr) });
-    }
 
     try {
       revalidateTag("beneficiary-counts", "max");
@@ -982,18 +1059,12 @@ async function recalcBalancesAfterRestore() {
 
   if (beneficiaries.length === 0) return;
 
-  const spentRows = await prisma.transaction.groupBy({
-    by: ["beneficiary_id"],
-    where: {
-      beneficiary_id: { in: beneficiaries.map((b) => b.id) },
-      is_cancelled: false,
-      policy_period: { status: "ACTIVE" }, // الرصيد الأساسي = حركات الوثيقة النشطة فقط
-      type: { not: "CANCELLATION" },
-    },
-    _sum: { amount: true },
-  });
-
-  const spentById = new Map(spentRows.map((row) => [row.beneficiary_id, Number(row._sum.amount ?? 0)]));
+  const spentRows = await prisma.$queryRaw<Array<{ beneficiary_id: string; spent: number }>>`
+    SELECT t.beneficiary_id, (${BASE_BALANCE_SPENT_SUM_SQL})::float8 AS spent
+    FROM "Transaction" t
+    GROUP BY t.beneficiary_id
+  `;
+  const spentById = new Map(spentRows.map((row) => [row.beneficiary_id, row.spent]));
 
   for (const ben of beneficiaries) {
     const total = Number(ben.total_balance);

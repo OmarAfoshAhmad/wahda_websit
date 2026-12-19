@@ -164,6 +164,7 @@ const providerSchema = z.object({
   locked_until: z.string().nullable().optional(),
   deleted_at: z.string().nullable().optional(),
   created_at: z.string(),
+  company_id: z.string().nullable().optional(),
 });
 
 const transactionSchema = z.object({
@@ -182,10 +183,27 @@ const transactionSchema = z.object({
     "GENERAL",
     "PHYSIOTHERAPY",
     "EQUESTRIAN",
+    "PHARMACY",
   ])),
   is_cancelled: z.boolean().optional().default(false),
   original_transaction_id: z.string().nullable().optional(),
   created_at: z.string(),
+  company_id: z.string().nullable().optional(),
+  policy_period_id: z.string().nullable().optional(),
+  service_type_id: z.string().nullable().optional(),
+  idempotency_key: z.string().nullable().optional(),
+  service_category: z.string().nullable().optional(),
+  actual_company_share: z.number().nullable().optional(),
+  actual_patient_share: z.number().nullable().optional(),
+  original_company_share: z.number().nullable().optional(),
+  original_patient_share: z.number().nullable().optional(),
+  ceiling_consumed: z.number().nullable().optional(),
+  remaining_ceiling_before: z.number().nullable().optional(),
+  remaining_ceiling_after: z.number().nullable().optional(),
+  consumed_before: z.number().nullable().optional(),
+  consumed_after: z.number().nullable().optional(),
+  policy_snapshot: z.unknown().optional(),
+  calc_metadata: z.unknown().optional(),
 });
 
 const auditLogSchema = z.object({
@@ -209,10 +227,32 @@ const notificationSchema = z.object({
 
 export const backupSchema = z.object({
   version: z.literal("1.0"),
+  scope: z.enum(["full", "company"]).optional(),
   exported_at: z.string(),
   created_by: z.string().optional(),
   includes_sensitive: z.boolean(),
   data: z.object({
+    companies: z.array(z.object({
+      id: z.string(), name: z.string(), code: z.string(), is_active: z.boolean().optional(),
+      general_ceiling: z.number().nullable().optional(), general_coverage: z.number().optional(),
+      medicine_ceiling: z.number().nullable().optional(), medicine_coverage: z.number().optional(),
+      dental_ceiling: z.number().nullable().optional(), dental_coverage: z.number().optional(),
+      card_pattern: z.string().nullable().optional(), deleted_at: z.coerce.date().nullable().optional(),
+    })).optional(),
+    service_types: z.array(z.object({ id: z.string(), code: z.string(), name: z.string(), is_active: z.boolean().optional() })).optional(),
+    policy_periods: z.array(z.object({
+      id: z.string(), name: z.string(), company_id: z.string().nullable(),
+      status: z.enum(["ACTIVE", "ARCHIVED"]), starts_on: z.coerce.date(), ends_on: z.coerce.date(),
+      late_until: z.coerce.date().nullable().optional(), created_at: z.coerce.date(),
+      opened_by: z.string().nullable().optional(), archived_at: z.coerce.date().nullable().optional(),
+      archived_by: z.string().nullable().optional(), notes: z.string().nullable().optional(),
+    })).optional(),
+    policy_period_snapshots: z.array(z.object({
+      id: z.string(), policy_period_id: z.string(), beneficiary_id: z.string(), company_id: z.string().nullable(),
+      card_number: z.string(), name: z.string(), status: z.enum(["ACTIVE", "FINISHED", "SUSPENDED"]),
+      completed_via: z.string().nullable(), total_balance: z.number(), remaining_balance: z.number(), spent: z.number(),
+      service_usage: z.unknown().optional(), created_at: z.coerce.date(),
+    })).optional(),
     users: z.array(userSchema),
     providers: z.array(providerSchema),
     transactions: z.array(transactionSchema),

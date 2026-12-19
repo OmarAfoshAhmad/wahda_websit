@@ -91,6 +91,8 @@ export async function GET(request: NextRequest) {
       claims,
       familyImportArchives,
       accountCompanyAccesses,
+      policyPeriods,
+      policyPeriodSnapshots,
     ] = await Promise.all([
       scope === "company"
         ? Promise.resolve(selectedCompany ? [selectedCompany] : [])
@@ -101,6 +103,8 @@ export async function GET(request: NextRequest) {
       fetchBatches({ findMany: (args) => prisma.claim.findMany({ ...args, where: claimWhere }) }, { created_at: "asc" }),
       fetchBatches({ findMany: (args) => prisma.familyImportArchive.findMany({ ...args, where: scope === "company" ? { company_id: companyId } : {} }) }, { created_at: "asc" }),
       fetchBatches({ findMany: (args) => prisma.accountCompanyAccess.findMany({ ...args, where: scope === "company" ? { company_id: companyId } : {} }) }, { created_at: "asc" }),
+      fetchBatches({ findMany: (args) => prisma.policyPeriod.findMany({ ...args, where: scope === "company" ? { company_id: companyId } : {} }) }, { id: "asc" }),
+      fetchBatches({ findMany: (args) => prisma.beneficiaryPeriodSnapshot.findMany({ ...args, where: scope === "company" ? { company_id: companyId } : {} }) }, { id: "asc" }),
     ]);
 
     const backup = {
@@ -111,6 +115,8 @@ export async function GET(request: NextRequest) {
       created_by: session.username,
       includes_sensitive: includeSensitive,
       data: {
+        policy_periods: policyPeriods,
+        policy_period_snapshots: policyPeriodSnapshots.map((s) => ({ ...s, total_balance: Number(s.total_balance), remaining_balance: Number(s.remaining_balance), spent: Number(s.spent) })),
         companies: companies.map((c) => ({
           id: c.id,
           name: c.name,
@@ -235,6 +241,7 @@ export async function GET(request: NextRequest) {
           amount: Number(t.amount),
           type: t.type,
           company_id: t.company_id,
+          policy_period_id: t.policy_period_id,
           service_category: t.service_category,
           service_type_id: t.service_type_id,
           actual_company_share: t.actual_company_share ? Number(t.actual_company_share) : null,
