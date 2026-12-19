@@ -124,14 +124,16 @@ export async function assertCompanyAccessForSession(
 }
 
 export async function requireImportJobAccess(
-  session: Pick<Session, "id" | "role_v2">,
+  session: Session,
   jobId: string,
+  write = false,
 ): Promise<{ companyId: string | null }> {
   const job = await prisma.importJob.findUnique({
     where: { id: jobId },
-    select: { company_id: true },
+    select: { company_id: true, options: true },
   });
   if (!job) throw new ScopeAccessError("مهمة الاستيراد غير موجودة", 404);
+  if (write) assertImportOptionsAccess(session, job.options);
   if (!job.company_id) {
     if (session.role_v2 !== "SUPER_ADMIN") {
       throw new ScopeAccessError("مهمة تاريخية بلا شركة محددة؛ متاحة للمبرمج فقط");
@@ -140,6 +142,20 @@ export async function requireImportJobAccess(
   }
   await assertCompanyAccessForSession(session, job.company_id);
   return { companyId: job.company_id };
+}
+
+export function assertImportOptionsAccess(session: Session, options: unknown): void {
+  if (!options || typeof options !== "object") return;
+  const flags = options as Record<string, unknown>;
+  if (flags.updateBalance === true && !hasPermission(session, "manage_companies")) {
+    throw new ScopeAccessError("تحديث الأرصدة يتطلب صلاحية إدارة الشركات");
+  }
+  if (flags.reactivate === true && !hasPermission(session, "edit_beneficiary")) {
+    throw new ScopeAccessError("إعادة تفعيل المستفيدين تتطلب صلاحية تعديل المستفيد");
+  }
+  if (flags.wipeInactive === true && !hasPermission(session, "delete_beneficiary")) {
+    throw new ScopeAccessError("حذف المستفيدين يتطلب صلاحية حذف المستفيد");
+  }
 }
 
 export async function buildCompanyScope(

@@ -19,7 +19,7 @@ export async function POST(
 
   const { jobId } = await params;
   try {
-    await requireImportJobAccess(session, jobId);
+    await requireImportJobAccess(session, jobId, true);
   } catch (error) {
     const status = error instanceof ScopeAccessError ? error.status : 403;
     return NextResponse.json({ error: error instanceof Error ? error.message : "ممنوع" }, { status });

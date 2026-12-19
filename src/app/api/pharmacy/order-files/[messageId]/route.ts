@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
@@ -30,7 +30,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ mess
   if (!absolutePath.startsWith(STORAGE_ROOT + path.sep)) return new NextResponse("Not found", { status: 404 });
   let bytes: Buffer;
   try {
-    bytes = await readFile(absolutePath);
+    const [resolvedRoot, resolvedFile] = await Promise.all([realpath(STORAGE_ROOT), realpath(absolutePath)]);
+    if (!resolvedFile.startsWith(resolvedRoot + path.sep)) return new NextResponse("Not found", { status: 404 });
+    bytes = await readFile(resolvedFile);
   } catch {
     return new NextResponse("Not found", { status: 404 });
   }

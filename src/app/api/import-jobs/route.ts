@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import { requireActiveFacilitySession } from "@/lib/session-guard";
 import { createImportJob, type ImportOptions } from "@/lib/import-jobs";
-import { assertCompanyAccessForSession } from "@/lib/company-scope";
+import { assertCompanyAccessForSession, assertImportOptionsAccess, ScopeAccessError } from "@/lib/company-scope";
 import { hasPermission } from "@/lib/permissions";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 // MIME types المقبولة صراحةً لملفات Excel — لا نقبل octet-stream
 // التحقق الفعلي يعتمد على extension + محتوى الملف داخل ExcelJS
@@ -20,6 +21,9 @@ export async function POST(request: Request) {
   if (!hasPermission(session, "import_beneficiaries")) {
     return NextResponse.json({ error: "لا تملك صلاحية استيراد المستفيدين" }, { status: 403 });
   }
+
+  const rateLimitError = await checkRateLimit(`api:${session.id}`, "api");
+  if (rateLimitError) return NextResponse.json({ error: rateLimitError }, { status: 429 });
 
   try {
     const formData = await request.formData();
@@ -40,6 +44,22 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "حجم الملف يتجاوز الحد المسموح به (10 ميجابايت)." }, { status: 400 });
     }
 
+    // قراءة خيارات الاستيراد من FormData
+    const companyIdParam = formData.get("company_id");
+    const companyId = typeof companyIdParam === "string" ? companyIdParam.trim() : "";
+    if (!companyId && session.role_v2 !== "SUPER_ADMIN") {
+      return NextResponse.json({ error: "يجب تحديد الشركة قبل الاستيراد" }, { status: 400 });
+    }
+    if (companyId) await assertCompanyAccessForSession(session, companyId);
+    const options: ImportOptions = {
+      updateBalance: formData.get("updateBalance") === "true",
+      reactivate: formData.get("reactivate") === "true",
+      wipeInactive: formData.get("wipeInactive") === "true",
+      ...(companyId ? { company_id: companyId } : {}),
+    };
+
+    assertImportOptionsAccess(session, options);
+
     const arrayBuffer = await file.arrayBuffer();
     const workbook = XLSX.read(Buffer.from(arrayBuffer), {
       type: "buffer",
@@ -58,20 +78,6 @@ export async function POST(request: Request) {
     });
     const rows = parsedRows.map((row, index) => ({ ...row, __rowNumber: index + 2 }));
 
-    // قراءة خيارات الاستيراد من FormData
-    const companyIdParam = formData.get("company_id");
-    const companyId = typeof companyIdParam === "string" ? companyIdParam.trim() : "";
-    if (!companyId && session.role_v2 !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "يجب تحديد الشركة قبل الاستيراد" }, { status: 400 });
-    }
-    if (companyId) await assertCompanyAccessForSession(session, companyId);
-    const options: ImportOptions = {
-      updateBalance: formData.get("updateBalance") === "true",
-      reactivate: formData.get("reactivate") === "true",
-      wipeInactive: formData.get("wipeInactive") === "true",
-      ...(companyId ? { company_id: companyId } : {}),
-    };
-
     const result = await createImportJob(rows, session.username, options);
     if (result.error) {
       return NextResponse.json({ error: result.error }, { status: 400 });
@@ -79,6 +85,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
+    if (error instanceof ScopeAccessError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error("[api/import-jobs]", error);
     return NextResponse.json({ error: "فشل في قراءة ملف Excel على الخادم." }, { status: 400 });
   }

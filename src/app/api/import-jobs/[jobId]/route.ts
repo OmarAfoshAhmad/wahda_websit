@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireActiveFacilitySession } from "@/lib/session-guard";
+import { hasPermission, requireActiveFacilitySession } from "@/lib/session-guard";
 import { getImportJobSnapshot } from "@/lib/import-jobs";
 import { requireImportJobAccess, ScopeAccessError } from "@/lib/company-scope";
 
@@ -10,6 +10,9 @@ export async function GET(
   const session = await requireActiveFacilitySession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!hasPermission(session, "import_beneficiaries")) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const { jobId } = await params;

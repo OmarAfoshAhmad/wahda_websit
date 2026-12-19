@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
@@ -33,7 +33,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   const companyId = attachment?.prescription?.company_id ?? attachment?.dispense?.company_id;
   if (!attachment || !companyId) return new NextResponse("Not found", { status: 404 });
   try {
-    if (!(await getPharmacyCompanyIds(session)).includes(companyId)) return new NextResponse("Forbidden", { status: 403 });
+    const allowedCompanyIds = await getPharmacyCompanyIds(session);
+    if (!allowedCompanyIds.includes(companyId) || (attachment.dispense && !allowedCompanyIds.includes(attachment.dispense.company_id))) {
+      return new NextResponse("Forbidden", { status: 403 });
+    }
   } catch {
     return new NextResponse("Forbidden", { status: 403 });
   }
@@ -44,7 +47,9 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 
   let bytes: Buffer;
   try {
-    bytes = await readFile(absolutePath);
+    const [resolvedRoot, resolvedFile] = await Promise.all([realpath(STORAGE_ROOT), realpath(absolutePath)]);
+    if (!resolvedFile.startsWith(resolvedRoot + path.sep)) return new NextResponse("Not found", { status: 404 });
+    bytes = await readFile(resolvedFile);
   } catch {
     return new NextResponse("Not found", { status: 404 });
   }

@@ -188,9 +188,13 @@ export async function GET(request: NextRequest) {
       where,
       orderBy: txOrderByMap[sortCol],
       take: EXPORT_LIMIT, // نحصل على جميع النتائج بدون skip
-      include: {
-        beneficiary: true,
-        facility: true,
+      select: {
+        id: true,
+        amount: true,
+        type: true,
+        created_at: true,
+        beneficiary: { select: { name: true, card_number: true, remaining_balance: true } },
+        facility: { select: { name: true } },
       },
     });
 
@@ -208,7 +212,7 @@ export async function GET(request: NextRequest) {
       { header: "اسم المستفيد", key: "beneficiary_name", width: 30 },
       { header: "رقم البطاقة", key: "card_number", width: 20 },
       { header: "القيمة (د.ل)", key: "amount", width: 15 },
-      { header: "الرصيد المتبقي (د.ل)", key: "remaining_balance", width: 20 },
+      { header: "الرصيد المتبقي الحالي (د.ل)", key: "remaining_balance", width: 26 },
       { header: "نوع العملية", key: "type", width: 15 },
       { header: "التاريخ", key: "date", width: 15 },
       { header: "الوقت", key: "time", width: 15 },
