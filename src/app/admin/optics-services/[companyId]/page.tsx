@@ -718,6 +718,14 @@ export default async function OpticsCompanyPage({
                       variant="warning"
                     />
                   )}
+                  {canDelete && (
+                    <TransactionsBulkActionButton
+                      formId="transactions-bulk-form"
+                      op="soft_delete"
+                      label="حذف ناعم للمحدد"
+                      variant="warning"
+                    />
+                  )}
                   {(session.is_admin || canDelete) && (
                     <TransactionsBulkActionButton
                       formId="transactions-bulk-form"

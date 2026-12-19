@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import prisma from "@/lib/prisma";
 import { deductBalance } from "@/app/actions/deduction";
-import { cancelTransaction } from "@/app/actions/cancel-transaction";
+import { bulkTransactionSelectionAction, cancelTransaction } from "@/app/actions/cancel-transaction";
 import { updateTransactionEntry } from "@/app/actions/transaction";
 import { calculateBeneficiaryBalance } from "@/lib/tx-balance-guard";
 import { getCappedConsumption } from "@/lib/insurance/consumption";
@@ -243,6 +243,24 @@ describe("money invariants across deduct / cancel / edit", () => {
     expect(res.error).toMatch(/أكبر من الرصيد المتاح/);
     expect(await storedRemaining()).toBe(TOTAL_BALANCE);
     await assertMoneyInvariants("بعد رفض السحب فوق الرصيد");
+  });
+
+  it("soft deletes a selected service movement and releases only its service consumption", async () => {
+    await prisma.beneficiary.update({ where: { id: beneficiaryId }, data: { company_id: companyId } });
+    const balance = await storedRemaining();
+    const before = await dentalConsumption();
+    const charge = await deductBalance({ card_number: CARD, amount: 100, type: "DENTAL" });
+    expect(charge.error).toBeUndefined();
+    const id = await lastTransactionId("DENTAL");
+    expect(await dentalConsumption()).toBeCloseTo(before + 80, 2);
+    const form = new FormData();
+    form.set("op", "soft_delete");
+    form.append("ids", id);
+    await expect(bulkTransactionSelectionAction(form)).resolves.toBeUndefined();
+    await expect(prisma.transaction.findUnique({ where: { id } })).resolves.toMatchObject({ is_cancelled: true });
+    expect(await dentalConsumption()).toBeCloseTo(before, 2);
+    expect(await storedRemaining()).toBe(balance);
+    await assertMoneyInvariants("بعد الحذف الناعم لحركة أسنان");
   });
 
   it("charges a concurrent cash retry once and keeps the ledger exact during repair", async () => {
