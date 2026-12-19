@@ -293,11 +293,13 @@ export function DentalDeductProvider({
           if (input) input.focus();
         }, 100);
       }
-    } catch {
+    } catch (error) {
       setLoading(false);
-      setError("حدث خطأ في الاتصال. حاول مرة أخرى.");
+      setError(error instanceof Error && error.name === "UnrecognizedActionError"
+        ? "تغيّرت نسخة التطبيق. حدّث الصفحة ثم أعد البحث."
+        : "حدث خطأ في الاتصال. حاول مرة أخرى.");
     }
-  }, [cardNumber, searchInput, companyId, saveRecentBeneficiary]);
+  }, [cardNumber, searchInput, selectedBeneficiaryId, companyId, saveRecentBeneficiary]);
 
   const handlePickRecent = useCallback((item: DentalSuggestion) => {
     handleSelectSuggestion(item);

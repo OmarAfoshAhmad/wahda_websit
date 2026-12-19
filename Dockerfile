@@ -21,9 +21,10 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 RUN npx prisma generate
+# A build keeps the same deployment ID when promoted or rolled back.
 RUN --mount=type=secret,id=build_env \
     export $(cat /run/secrets/build_env) && \
-    npm run build
+    NEXT_DEPLOYMENT_ID="$(node -e 'process.stdout.write(require("node:crypto").randomUUID())')" npm run build
 
 FROM node:20-bookworm AS runner
 WORKDIR /app
