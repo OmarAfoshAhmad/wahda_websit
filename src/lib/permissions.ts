@@ -18,6 +18,7 @@ export type ManagerPermissions = {
   print_cards: boolean;
   view_audit_log: boolean;
   view_reports: boolean;
+  view_customs_facility_reports: boolean;
   view_facilities: boolean;
   view_beneficiaries: boolean;
   view_dental_beneficiaries: boolean;

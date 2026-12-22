@@ -47,6 +47,7 @@ export const PERMISSION_DEFINITIONS: ReadonlyArray<PermissionDefinition> = [
   { key: "view_beneficiaries", label: "عرض قائمة المستفيدين", group: "reports" },
   { key: "view_dental_beneficiaries", label: "عرض مستفيدي خدمات الأسنان", group: "dental" },
   { key: "view_reports", label: "عرض التقارير الإحصائية (المفصلة)", group: "reports" },
+  { key: "view_customs_facility_reports", label: "عرض وتصدير تقارير المرفق للجمارك", group: "reports" },
   { key: "view_audit_log", label: "عرض سجل المراقبة (Audit Log)", group: "reports" },
   { key: "export_data", label: "تصدير التقارير والبيانات (Excel/PDF)", group: "reports" },
 
@@ -143,6 +144,7 @@ const EMPLOYEE_ALLOWED_PERMISSION_KEYS = [
 const FACILITY_ALLOWED_PERMISSION_KEYS = [
   "view_dashboard",
   "view_transactions",
+  "view_customs_facility_reports",
   "view_beneficiaries",
   "view_dental_beneficiaries",
   "deduct_balance",

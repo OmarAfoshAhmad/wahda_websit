@@ -1,7 +1,6 @@
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireActiveFacilitySession } from "@/lib/session-guard";
-import { getAllowedCompanyIds } from "@/lib/company-scope";
 import { getStartOfDayTripoli, getEndOfDayTripoli } from "@/lib/datetime";
 import { canUseFacilityReports } from "@/lib/facility-report-access";
 import type { Session } from "@/lib/permissions";
@@ -15,7 +14,11 @@ export type FacilityReportFilters = { from: string; to: string; companyId: strin
 export async function requireFacilityReportAccess(): Promise<FacilityReportAccess | null> {
   const session = await requireActiveFacilitySession();
   if (!session || !canUseFacilityReports(session)) return null;
-  return { session, companyIds: await getAllowedCompanyIds(session) };
+  const customs = await prisma.insuranceCompany.findFirst({
+    where: { code: "JMR", deleted_at: null },
+    select: { id: true },
+  });
+  return customs ? { session, companyIds: [customs.id] } : null;
 }
 
 export function parseFacilityReportFilters(input: { from?: string; to?: string; company?: string; page?: string }, now = new Date()): FacilityReportFilters {
@@ -42,7 +45,7 @@ export function buildFacilityReportWhere(access: FacilityReportAccess, filters: 
     facility_id: access.session.id,
     is_cancelled: false,
     type: { notIn: ["CANCELLATION", "SETTLEMENT"] },
-    ...(filters.companyId ? { company_id: filters.companyId } : { OR: [{ company_id: { in: access.companyIds } }, { company_id: null }] }),
+    company_id: filters.companyId || { in: access.companyIds },
     ...(filters.from || filters.to ? { created_at: { ...(filters.from ? { gte: getStartOfDayTripoli(filters.from) } : {}), ...(filters.to ? { lte: getEndOfDayTripoli(filters.to) } : {}) } } : {}),
   };
 }

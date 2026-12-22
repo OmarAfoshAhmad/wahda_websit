@@ -3,14 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@/lib/permissions";
 
 const mocks = vi.hoisted(() => ({ aggregate: vi.fn(), findMany: vi.fn(), session: vi.fn(), allowed: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({ default: { $transaction: async (fn: (tx: unknown) => unknown) => fn({ transaction: mocks }) } }));
+vi.mock("@/lib/prisma", () => ({ default: { insuranceCompany: { findFirst: mocks.allowed }, $transaction: async (fn: (tx: unknown) => unknown) => fn({ transaction: mocks }) } }));
 vi.mock("@/lib/session-guard", () => ({ requireActiveFacilitySession: mocks.session }));
-vi.mock("@/lib/company-scope", () => ({ getAllowedCompanyIds: mocks.allowed }));
 
 import { buildFacilityReportWhere, canUseFacilityReports, getFacilityReport, parseFacilityReportFilters, requireFacilityReportAccess } from "@/lib/facility-reports";
 
 const session = { id: "facility-a", name: "مرفق", role: "FACILITY", role_v2: "FACILITY", is_admin: false, is_manager: false, is_employee: false, manager_permissions: null } as Session;
-const access = { session, companyIds: ["company-a", "company-b"] };
+const access = { session, companyIds: ["company-a"] };
 
 beforeEach(() => { vi.clearAllMocks(); });
 
@@ -22,22 +21,31 @@ describe("facility reports", () => {
     expect(parseFacilityReportFilters({}, new Date("2026-12-31T23:00:00Z"))).toMatchObject({ from: "2027-01-01", to: "2027-01-01" });
   });
 
-  it("fixes ownership, keeps legacy records and spans every policy period", () => {
+  it("scopes records to the facility and Customs across every policy period", () => {
     const where = buildFacilityReportWhere(access, parseFacilityReportFilters({ from: "2026-01-01", to: "2027-12-31" }));
-    expect(where).toMatchObject({ facility_id: "facility-a", is_cancelled: false, type: { notIn: ["CANCELLATION", "SETTLEMENT"] }, OR: [{ company_id: { in: access.companyIds } }, { company_id: null }] });
+    expect(where).toMatchObject({ facility_id: "facility-a", is_cancelled: false, type: { notIn: ["CANCELLATION", "SETTLEMENT"] }, company_id: { in: access.companyIds } });
+    expect(where).not.toHaveProperty("OR");
     expect(JSON.stringify(where)).not.toContain("policy_period");
     expect(() => buildFacilityReportWhere(access, parseFacilityReportFilters({ company: "company-other" }))).toThrow();
-    expect(buildFacilityReportWhere(access, parseFacilityReportFilters({ company: "company-b" }))).toMatchObject({ company_id: "company-b" });
+    expect(buildFacilityReportWhere(access, parseFacilityReportFilters({ company: "company-a" }))).toMatchObject({ company_id: "company-a" });
   });
 
   it("denies non-facility accounts and missing sessions", async () => {
-    expect(canUseFacilityReports(session)).toBe(true);
+    expect(canUseFacilityReports(session)).toBe(false);
     expect(canUseFacilityReports({ ...session, role_v2: "SUPER_ADMIN", is_admin: true })).toBe(false);
     mocks.session.mockResolvedValue(null);
     expect(await requireFacilityReportAccess()).toBeNull();
     expect(mocks.allowed).not.toHaveBeenCalled();
-    mocks.session.mockResolvedValue(session); mocks.allowed.mockResolvedValue(["company-a"]);
-    expect(await requireFacilityReportAccess()).toMatchObject({ session, companyIds: ["company-a"] });
+    mocks.session.mockResolvedValue(session);
+    expect(await requireFacilityReportAccess()).toBeNull();
+    expect(mocks.allowed).not.toHaveBeenCalled();
+
+    const authorized = { ...session, manager_permissions: { view_customs_facility_reports: true } as Session["manager_permissions"] };
+    mocks.session.mockResolvedValue(authorized);
+    mocks.allowed.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "company-a" });
+    expect(await requireFacilityReportAccess()).toBeNull();
+    expect(await requireFacilityReportAccess()).toMatchObject({ session: authorized, companyIds: ["company-a"] });
+    expect(mocks.allowed).toHaveBeenCalledWith({ where: { code: "JMR", deleted_at: null }, select: { id: true } });
   });
 
   it("paginates rows but computes totals across the complete result, including legacy share fallback", async () => {
