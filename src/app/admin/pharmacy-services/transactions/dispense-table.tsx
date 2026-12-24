@@ -132,7 +132,7 @@ export function DispenseTable({ rows, deletedView, canRestore, canCancelItems, c
               <th className={`${TH} text-end`}>الإجمالي</th>
               <th className={`${TH} text-end`}>على الشركة</th>
               <th className={`${TH} text-end`}>على المستفيد</th>
-              <th className={`${TH} text-center`}>إجراءات</th>
+              <th className={`${TH} sticky left-0 z-[1] bg-slate-50 text-center shadow-[2px_0_6px_-2px_rgba(0,0,0,0.12)] dark:bg-slate-800`}>إجراءات</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -156,7 +156,7 @@ export function DispenseTable({ rows, deletedView, canRestore, canCancelItems, c
                     <td className={`${TD} text-end font-black tabular-nums`}>{money(row.gross)}</td>
                     <td className={`${TD} text-end tabular-nums text-teal-700 dark:text-teal-300`}>{money(row.companyShare)}</td>
                     <td className={`${TD} text-end tabular-nums`}>{money(row.patientShare)}</td>
-                    <td className={TD}>
+                    <td className={`${TD} sticky left-0 z-[1] bg-white shadow-[2px_0_6px_-2px_rgba(0,0,0,0.12)] dark:bg-slate-900`}>
                       <div className="flex items-center justify-center gap-1.5">
                         <a href={`/admin/pharmacy-services/transactions/${row.id}/print`} target="_blank" rel="noopener noreferrer" title="طباعة الفاتورة مع المرفقات" className={`${ICON} border-slate-200 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300`}><Printer className="h-4 w-4" /></a>
                         {!deletedView && row.canCancel && <button type="button" title="تعديل الأسعار أو صورة البطاقة/الوصفة" onClick={() => setEditing(row)} className={`${ICON} border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:border-sky-900/50 dark:bg-sky-950/20 dark:text-sky-400`}><Pencil className="h-4 w-4" /></button>}
