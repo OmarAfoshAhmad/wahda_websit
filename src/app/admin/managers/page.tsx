@@ -22,14 +22,15 @@ import {
 export default async function ManagersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string }>;
+  searchParams: Promise<{ view?: string; q?: string }>;
 }) {
   const session = await getSessionWithFreshPermissions();
   if (!session) redirect("/login");
   const canView = hasPermission(session, "manage_users");
   if (!canView) redirect("/dashboard");
 
-  const { view } = await searchParams;
+  const { view, q } = await searchParams;
+  const query = typeof q === "string" ? q.trim().slice(0, 100) : "";
   const isDeletedView = view === "deleted";
 
   const managers = await prisma.facility.findMany({
@@ -41,6 +42,10 @@ export default async function ManagersPage({
         { is_manager: true },
         { is_employee: true },
       ],
+      ...(query ? { AND: [{ OR: [
+        { name: { contains: query, mode: "insensitive" } },
+        { username: { contains: query.replace(/^@/, "") || query, mode: "insensitive" } },
+      ] }] } : {}),
     },
     select: {
       id: true,
@@ -86,13 +91,18 @@ export default async function ManagersPage({
           </Link>
         </div>
 
+        <form action="/admin/managers" className="mb-4 flex flex-wrap items-center gap-2">
+          {isDeletedView && <input type="hidden" name="view" value="deleted" />}
+          <input name="q" type="search" defaultValue={query} maxLength={100} aria-label="البحث في الحسابات" placeholder="الاسم أو اسم المستخدم" className="h-10 rounded-md border border-slate-300 bg-transparent px-3 text-sm" />
+          <button className="h-10 rounded-md bg-primary px-4 text-sm font-bold text-white">بحث</button>
+        </form>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           {/* قائمة المديرين — تأخذ ثلثي العرض على الشاشات الكبيرة */}
           <div className="lg:col-span-2">
             {managers.length === 0 ? (
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 py-16 text-center">
                 <UserCog className="mb-3 h-10 w-10 text-slate-300 dark:text-slate-600" />
-                <p className="text-sm font-bold text-slate-500 dark:text-slate-400">لا توجد حسابات مدراء أو موظفين بعد</p>
+                <p className="text-sm font-bold text-slate-500 dark:text-slate-400">{query ? "لا توجد حسابات تطابق البحث" : "لا توجد حسابات مدراء أو موظفين بعد"}</p>
                 <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
                   استخدم النموذج لإنشاء أول حساب (مدير أو موظف)
                 </p>
