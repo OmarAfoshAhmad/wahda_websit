@@ -272,8 +272,29 @@ export async function updateChronicDrug(linkId: string, change: { name?: string;
       drugId = drug.id;
     }
   }
+  // القفل يُحسب من سجل صرف الدواء نفسه (drug_id)؛ عند تغيير الاسم نُثبّت آخر صرف على الرابط
+  // حتى يبقى الدواء المصروف مقفلًا بعد الربط بالدواء الجديد.
+  let carry: { imported_last_dispensed_at: Date; imported_last_facility: string | null } | null = null;
+  if (drugId) {
+    const { ACTIVE_DISPENSE } = await import("@/lib/pharmacy/summary");
+    const { latestChronicDispense } = await import("@/lib/pharmacy/policy");
+    const [state, lastItem] = await Promise.all([
+      prisma.beneficiaryChronicDrug.findUnique({ where: { id: link.id }, select: { imported_last_dispensed_at: true, imported_last_facility: true } }),
+      prisma.pharmacyDispenseItem.findFirst({
+        where: { drug_id: link.drug_id, dispense: { beneficiary_id: link.beneficiary.id, medicine_category: "CHRONIC", ...ACTIVE_DISPENSE } },
+        orderBy: { dispense: { created_at: "desc" } },
+        select: { dispense: { select: { created_at: true, facility: { select: { name: true } } } } },
+      }),
+    ]);
+    const systemAt = lastItem?.dispense.created_at ?? null;
+    const latest = latestChronicDispense(systemAt, state?.imported_last_dispensed_at ?? null);
+    if (latest) {
+      const fromSystem = systemAt !== null && latest.getTime() === systemAt.getTime();
+      carry = { imported_last_dispensed_at: latest, imported_last_facility: fromSystem ? lastItem?.dispense.facility.name ?? null : state?.imported_last_facility ?? null };
+    }
+  }
   await prisma.$transaction([
-    prisma.beneficiaryChronicDrug.update({ where: { id: link.id }, data: { notes, active: change.active, drug_id: drugId } }),
+    prisma.beneficiaryChronicDrug.update({ where: { id: link.id }, data: { notes, active: change.active, drug_id: drugId, ...(carry ?? {}) } }),
     prisma.auditLog.create({
       data: {
         facility_id: access.session.id,
