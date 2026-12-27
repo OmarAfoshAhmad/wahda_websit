@@ -105,6 +105,7 @@ export function extraFilterSql({ phone, chronic }: FamilyExtraFilters) {
   return parts.length ? Prisma.join(parts, " AND ") : Prisma.sql`TRUE`;
 }
 
-export type FamilyStats = Record<FamilyFilter, number> & { beneficiaries: number };
+/** chronic/recent/never تعدّ الأسر (للفلتر)؛ *_people تعدّ المستفيدين الأفراد لعرضها في البطاقات. */
+export type FamilyStats = Record<FamilyFilter, number> & { beneficiaries: number; chronic_people: number; recent_people: number; never_people: number };
 /** أرقام لوحة الأسر محفوظة دقيقة لكل شركة؛ تُمسح بعد أي تعديل هاتف أو كلمة مرور. */
 export const familyStatsCache = new Map<string, { at: number; stats: FamilyStats }>();

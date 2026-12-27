@@ -32,14 +32,14 @@ const money = (value: number) => `${value.toLocaleString("ar-LY", { minimumFract
 const count = (value: number) => value.toLocaleString("en");
 
 /** بطاقات الإحصاء بنفس ألوان بطاقات ملخص الخدمات الأخرى (حد ملوّن، عنوان صغير، رقم كبير). */
-const FILTERS: Array<{ id: FamilyFilter; label: string; card: string; title: string; value: string }> = [
+const FILTERS: Array<{ id: FamilyFilter; people?: "chronic_people" | "recent_people" | "never_people"; label: string; card: string; title: string; value: string }> = [
   { id: "all", label: "كل الأسر", card: "border-teal-200 dark:border-teal-800 bg-teal-50/50 dark:bg-teal-900/10", title: "text-teal-600 dark:text-teal-500", value: "text-teal-800 dark:text-teal-300" },
   { id: "with_phone", label: "لديها هاتف", card: "border-sky-200 dark:border-sky-800 bg-sky-50/50 dark:bg-sky-900/10", title: "text-sky-600 dark:text-sky-500", value: "text-sky-800 dark:text-sky-300" },
   { id: "no_phone", label: "بلا هاتف", card: "border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-900/10", title: "text-amber-600 dark:text-amber-500", value: "text-amber-800 dark:text-amber-300" },
   { id: "no_portal", label: "غير مسجّلة في البوابة", card: "", title: "text-slate-400", value: "text-slate-900 dark:text-white" },
-  { id: "chronic", label: "لديها مزمن", card: "border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-900/10", title: "text-blue-600 dark:text-blue-500", value: "text-blue-800 dark:text-blue-300" },
-  { id: "recent", label: "صُرف لها خلال 30 يومًا", card: "border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-900/10", title: "text-emerald-600 dark:text-emerald-500", value: "text-emerald-800 dark:text-emerald-300" },
-  { id: "never", label: "لم يُصرف لها", card: "", title: "text-slate-400", value: "text-slate-900 dark:text-white" },
+  { id: "chronic", people: "chronic_people", label: "مستفيدون لديهم مزمن", card: "border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-900/10", title: "text-blue-600 dark:text-blue-500", value: "text-blue-800 dark:text-blue-300" },
+  { id: "recent", people: "recent_people", label: "صُرف لهم خلال 30 يومًا", card: "border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-900/10", title: "text-emerald-600 dark:text-emerald-500", value: "text-emerald-800 dark:text-emerald-300" },
+  { id: "never", people: "never_people", label: "لم يُصرف لهم", card: "", title: "text-slate-400", value: "text-slate-900 dark:text-white" },
 ];
 const SELECT = "h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200";
 const TH = "px-4 py-3 font-black text-slate-500 dark:text-slate-400";
@@ -117,7 +117,8 @@ export function PharmacyBeneficiariesPanel({ companyId, canEdit = false, canExpo
           <button key={item.id} type="button" aria-pressed={params.filter === item.id} onClick={() => setParams({ filter: item.id, page: 1 })} className="text-start">
             <Card className={`h-full p-4 transition-shadow hover:shadow-md ${item.card} ${params.filter === item.id ? "ring-2 ring-teal-500 dark:ring-teal-400" : ""}`}>
               <p className={`text-[10px] font-black uppercase tracking-wider ${item.title}`}>{item.label}</p>
-              <p className={`mt-1 text-2xl font-black tabular-nums ${item.value}`}>{stats ? count(stats[item.id] ?? 0) : "…"}</p>
+              <p className={`mt-1 text-2xl font-black tabular-nums ${item.value}`}>{stats ? count(item.people ? stats[item.people] : stats[item.id] ?? 0) : "…"}</p>
+              {item.people && stats && <p className="mt-0.5 text-[10px] font-bold text-slate-400">في {count(stats[item.id] ?? 0)} أسرة</p>}
             </Card>
           </button>
         ))}

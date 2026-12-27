@@ -25,7 +25,10 @@ async function familyStats(companyId: string): Promise<FamilyStats> {
       COUNT(*) FILTER (WHERE ${filterSql("no_portal")})::int AS no_portal,
       COUNT(*) FILTER (WHERE ${filterSql("chronic")})::int AS chronic,
       COUNT(*) FILTER (WHERE ${filterSql("recent")})::int AS recent,
-      COUNT(*) FILTER (WHERE ${filterSql("never")})::int AS never
+      COUNT(*) FILTER (WHERE ${filterSql("never")})::int AS never,
+      (SELECT COUNT(*) FROM m WHERE chronic_count > 0)::int AS chronic_people,
+      (SELECT COUNT(*) FROM m WHERE last_dispense_at >= now() - interval '30 days')::int AS recent_people,
+      (SELECT COUNT(*) FROM m WHERE last_dispense_at IS NULL)::int AS never_people
     FROM h
   `;
   statsCache.set(companyId, { at: Date.now(), stats: row });
