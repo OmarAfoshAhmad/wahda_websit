@@ -99,6 +99,31 @@ export async function listPharmacyFamilies(companyId: string, input: { query?: s
   };
 }
 
+/** يحدد الصيدلية الوحيدة المسموح لها بصرف الكيميائي للمستفيد؛ null = أي صيدلية. */
+export async function setBeneficiaryChemicalFacility(beneficiaryId: string, facilityId: string | null) {
+  if (typeof beneficiaryId !== "string" || !beneficiaryId || (facilityId !== null && (typeof facilityId !== "string" || !facilityId))) return { error: "طلب غير صالح" };
+  const session = await getSessionWithFreshPermissions();
+  if (!session || !canAccessAdmin(session) || !hasPermission(session, "edit_beneficiary")) return { error: "غير مصرح" };
+  const target = await prisma.beneficiary.findFirst({ where: { id: beneficiaryId, deleted_at: null }, select: { id: true, company_id: true, card_number: true, chemical_facility_id: true } });
+  if (!target?.company_id) return { error: "المستفيد غير موجود" };
+  try { await assertCompanyAccessForSession(session, target.company_id); }
+  catch { return { error: "لا تملك صلاحية الوصول إلى هذه الشركة" }; }
+  if (facilityId !== null) {
+    const pharmacy = await prisma.facility.findFirst({ where: { id: facilityId, deleted_at: null, facility_type: "PHARMACY" }, select: { id: true } });
+    if (!pharmacy) return { error: "الصيدلية غير موجودة" };
+  }
+  if (target.chemical_facility_id === facilityId) return { success: true, facilityId };
+  await prisma.$transaction([
+    prisma.beneficiary.update({ where: { id: target.id }, data: { chemical_facility_id: facilityId } }),
+    prisma.auditLog.create({ data: {
+      facility_id: session.id, user: session.username, company_id: target.company_id,
+      action: "BENEFICIARY_CHEMICAL_FACILITY_CHANGE",
+      metadata: { beneficiary_id: target.id, card_number: target.card_number, before: target.chemical_facility_id, after: facilityId },
+    } }),
+  ]);
+  return { success: true, facilityId };
+}
+
 /** تعديل أهلية الكيميائي للفرد فقط، دون تغيير أسرته أو سياسة شركته. */
 export async function setBeneficiaryChemicalEnabled(beneficiaryId: string, enabled: boolean) {
   if (typeof beneficiaryId !== "string" || !beneficiaryId || typeof enabled !== "boolean") return { error: "طلب غير صالح" };
@@ -170,7 +195,7 @@ export async function resetFamilyPassword(beneficiaryId: string) {
 export async function getPharmacyBeneficiaryDetails(beneficiaryId: string) {
   const target = await prisma.beneficiary.findFirst({
     where: { id: beneficiaryId, deleted_at: null },
-    select: { id: true, name: true, card_number: true, phone_number: true, status: true, chemical_enabled: true, company_id: true, company: { select: { name: true } } },
+    select: { id: true, name: true, card_number: true, phone_number: true, status: true, chemical_enabled: true, chemical_facility_id: true, company_id: true, company: { select: { name: true } } },
   });
   if (!target?.company_id) return { error: "المستفيد غير موجود" };
   const access = await requireStaff(target.company_id, "read");
@@ -192,13 +217,14 @@ export async function getPharmacyBeneficiaryDetails(beneficiaryId: string) {
   const chronic = await getChronicDrugStatuses(target.id, summary.chronicIntervalDays);
 
   return {
-    beneficiary: { id: target.id, name: target.name, card_number: target.card_number, status: target.status, chemicalEnabled: target.chemical_enabled, company: target.company?.name ?? "" },
+    beneficiary: { id: target.id, name: target.name, card_number: target.card_number, status: target.status, chemicalEnabled: target.chemical_enabled, chemicalFacilityId: target.chemical_facility_id, company: target.company?.name ?? "" },
     account: account ? { id: account.id, name: account.name, phone: account.phone_number, hasPassword: Boolean(account.pin_hash), isSelf: account.id === target.id } : null,
     canEditPhones: hasPermission(access.session, "manage_pharmacy_phones"),
     canEditChronic: hasPermission(access.session, "manage_pharmacy_chronic"),
     canDeleteChronic: hasPermission(access.session, "delete_pharmacy_chronic"),
     canManualDispense: hasPermission(access.session, "manual_pharmacy_dispense"),
     canManageChemical: hasPermission(access.session, "edit_beneficiary"),
+    pharmacies: await prisma.facility.findMany({ where: { deleted_at: null, facility_type: "PHARMACY" }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     chronicIntervalDays: summary.chronicIntervalDays,
     chronic: chronic.map((drug) => ({ id: drug.id, name: drug.drug_name, notes: drug.notes, lastAt: drug.last_dispensed_at, lastFacility: drug.last_facility_name, manualAt: drug.manual_at, manualFacility: drug.manual_facility, eligible: drug.eligible, nextAt: drug.next_eligible_at })),
     inactive: inactive.map((link) => ({ id: link.id, name: link.drug.name, notes: link.notes, stoppedAt: link.updated_at.toISOString() })),

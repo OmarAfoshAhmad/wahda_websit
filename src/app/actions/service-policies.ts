@@ -134,7 +134,6 @@ export async function upsertServicePolicy(data: {
     max_attachments: number;
     routine_daily_limit?: number;
     chemical_daily_limit?: number;
-    chemical_facility_ids?: string[];
     chronic_interval_days?: number;
     policy_year_start_month?: number;
   };
@@ -225,14 +224,6 @@ export async function upsertServicePolicy(data: {
       }
     }
 
-    // الصيدليات المسموح لها بالكيميائي: تُقبل المرافق الصيدلانية القائمة فقط؛ الفارغ = كل الصيدليات.
-    const requestedFacilityIds = [...new Set((data.pharmacy_config?.chemical_facility_ids ?? []).filter((id) => typeof id === "string"))];
-    const chemicalFacilityIds = requestedFacilityIds.length === 0 ? [] : (await prisma.facility.findMany({
-      where: { id: { in: requestedFacilityIds }, deleted_at: null, facility_type: "PHARMACY" },
-      select: { id: true },
-    })).map((facility) => facility.id);
-    if (chemicalFacilityIds.length !== requestedFacilityIds.length) return { error: "إحدى الصيدليات المختارة غير موجودة" };
-
     const pharmacyConfig = selectedServiceType.code === "MEDICINE"
       ? {
           default_prescription_limit: data.pharmacy_config?.default_prescription_limit ?? null,
@@ -255,7 +246,6 @@ export async function upsertServicePolicy(data: {
           max_attachments: Math.min(5, Math.max(1, data.pharmacy_config?.max_attachments ?? 2)),
           routine_daily_limit: data.pharmacy_config?.routine_daily_limit ?? 2,
           chemical_daily_limit: data.pharmacy_config?.chemical_daily_limit ?? 2,
-          chemical_facility_ids: chemicalFacilityIds,
           chronic_interval_days: data.pharmacy_config?.chronic_interval_days ?? 28,
           policy_year_start_month: data.pharmacy_config?.policy_year_start_month ?? 1,
         }

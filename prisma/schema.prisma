@@ -142,6 +142,8 @@ model FacilityServiceCapability {
 /// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
 model Beneficiary {
   chemical_enabled             Boolean                  @default(false)
+  /// الصيدلية الوحيدة المسموح لها بصرف الكيميائي لهذا المستفيد؛ null = أي صيدلية.
+  chemical_facility_id         String?
   id                           String                   @id @default(cuid())
   card_number                  String
   name                         String
@@ -405,8 +407,6 @@ model PharmacyPolicyConfig {
   chemical_frequency_months    Int?
   chemical_prescription_limit  Int?
   chemical_attachment_required Boolean       @default(true)
-  /// المرافق (الصيدليات) المسموح لها بصرف الكيميائي؛ الفارغ = كل الصيدليات.
-  chemical_facility_ids        String[]      @default([])
   max_attachments              Int           @default(2)
   sequence_pricing_rules       Json?
   /// عدد الوصفات المسموح بها يوميًا (بتوقيت طرابلس) للروتيني والكيميائي

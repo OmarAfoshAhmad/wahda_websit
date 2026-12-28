@@ -279,7 +279,6 @@ export async function createPharmacyPrescription(input: {
   if (!policy?.pharmacy_config) return { error: "سياسة الصيدلية غير مهيأة" };
   const resolved = resolvePharmacyCategoryPolicy(policy, policy.pharmacy_config, input.category);
   if (!resolved.enabled) return { error: "هذا النوع غير مفعل في سياسة الشركة" };
-  if (input.category === "CHEMICAL" && !isChemicalAllowedForFacility(policy.pharmacy_config, session.id)) return { error: CHEMICAL_FACILITY_MESSAGE };
   const dailyLimit = resolved.dailyLimit ?? 2;
 
   const facility = await prisma.facility.findFirst({ where: { id: session.id, deleted_at: null }, select: { id: true } });
@@ -287,9 +286,10 @@ export async function createPharmacyPrescription(input: {
 
   return prisma.$transaction(async (tx) => {
     await lockBeneficiary(tx, input.beneficiaryId);
-    const beneficiary = await tx.beneficiary.findFirst({ where: { id: input.beneficiaryId, company_id: input.companyId, deleted_at: null, status: { not: "SUSPENDED" } }, select: { id: true, chemical_enabled: true } });
+    const beneficiary = await tx.beneficiary.findFirst({ where: { id: input.beneficiaryId, company_id: input.companyId, deleted_at: null, status: { not: "SUSPENDED" } }, select: { id: true, chemical_enabled: true, chemical_facility_id: true } });
     if (!beneficiary) return { error: "المستفيد موقوف أو لا يتبع الشركة المختارة" };
     if (input.category === "CHEMICAL" && !beneficiary.chemical_enabled) return { error: "الكيميائي موقوف لهذا المستفيد" };
+    if (input.category === "CHEMICAL" && !isChemicalAllowedForFacility(beneficiary, session.id)) return { error: CHEMICAL_FACILITY_MESSAGE };
 
     const today = getTripoliDayWindow(new Date());
     const todayCount = await tx.pharmacyPrescription.count({
@@ -475,14 +475,14 @@ async function recordPharmacyDispense(tx: Tx, input: {
     if (!company) throw new PharmacyRuleError("الشركة غير متاحة للمرافق في قسم الصيدلة");
   }
   if (input.category === "CHEMICAL") {
-    const beneficiary = await tx.beneficiary.findFirst({ where: { id: input.beneficiaryId, company_id: input.companyId, deleted_at: null }, select: { chemical_enabled: true } });
+    const beneficiary = await tx.beneficiary.findFirst({ where: { id: input.beneficiaryId, company_id: input.companyId, deleted_at: null }, select: { chemical_enabled: true, chemical_facility_id: true } });
     if (!beneficiary?.chemical_enabled) throw new PharmacyRuleError("الكيميائي موقوف لهذا المستفيد");
+    if (!isChemicalAllowedForFacility(beneficiary, facilityId)) throw new PharmacyRuleError(CHEMICAL_FACILITY_MESSAGE);
   }
   const policy = await loadPharmacyPolicy(tx, input.companyId);
   if (!policy?.pharmacy_config) throw new PharmacyRuleError("سياسة الصيدلية غير مهيأة");
   const resolved = resolvePharmacyCategoryPolicy(policy, policy.pharmacy_config, input.category);
   if (!resolved.enabled) throw new PharmacyRuleError("هذا النوع غير مفعل في سياسة الشركة");
-  if (input.category === "CHEMICAL" && !isChemicalAllowedForFacility(policy.pharmacy_config, facilityId)) throw new PharmacyRuleError(CHEMICAL_FACILITY_MESSAGE);
   if (input.lines.length === 0) throw new PharmacyRuleError("أدخل بندًا واحدًا على الأقل");
   if (input.lines.some((line) => !Number.isFinite(line.price) || line.price <= 0)) throw new PharmacyRuleError("أدخل سعرًا صحيحًا أكبر من صفر لكل بند");
 

@@ -14,6 +14,7 @@ import {
   setChronicLastDispense,
   setBeneficiaryPhone,
   setBeneficiaryChemicalEnabled,
+  setBeneficiaryChemicalFacility,
   updateChronicDrug,
 } from "@/app/actions/pharmacy-beneficiaries";
 import { importFamilyPhones, type PhoneImportStatus } from "@/app/actions/pharmacy-phone-import";
@@ -541,6 +542,26 @@ function BeneficiaryDrawer({ companyId, beneficiaryId, onClose, onChanged }: { c
                   >
                     {data.beneficiary.chemicalEnabled ? "إيقاف الكيميائي" : "تفعيل الكيميائي"}
                   </button>
+                )}
+                {data.beneficiary.chemicalEnabled && (
+                  <div className="space-y-1 border-t border-slate-100 pt-2 dark:border-slate-800">
+                    <label className="text-xs font-black text-slate-600 dark:text-slate-300" htmlFor={`chem-facility-${data.beneficiary.id}`}>الصيدلية المسموح لها بصرف الكيميائي</label>
+                    {data.canManageChemical ? (
+                      <select
+                        id={`chem-facility-${data.beneficiary.id}`}
+                        disabled={busy}
+                        value={data.beneficiary.chemicalFacilityId ?? ""}
+                        onChange={(event) => run(() => setBeneficiaryChemicalFacility(data.beneficiary.id, event.target.value || null), "حُدّثت الصيدلية")}
+                        className={SELECT + " w-full"}
+                      >
+                        <option value="">كل الصيدليات</option>
+                        {data.pharmacies.map((pharmacy) => <option key={pharmacy.id} value={pharmacy.id}>{pharmacy.name}</option>)}
+                      </select>
+                    ) : (
+                      <p className="text-xs text-slate-500">{data.pharmacies.find((pharmacy) => pharmacy.id === data.beneficiary.chemicalFacilityId)?.name ?? "كل الصيدليات"}</p>
+                    )}
+                    <p className="text-[10px] text-slate-400">عند اختيار صيدلية لا يُصرف له الكيميائي إلا منها.</p>
+                  </div>
                 )}
               </section>
 

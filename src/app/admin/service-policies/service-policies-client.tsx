@@ -15,14 +15,12 @@ interface ServicePoliciesClientProps {
   initialPolicies: any[];
   serviceTypes: any[];
   companies: any[];
-  pharmacies: Array<{ id: string; name: string }>;
 }
 
 export function ServicePoliciesClient({
   initialPolicies,
   serviceTypes,
   companies,
-  pharmacies,
 }: ServicePoliciesClientProps) {
   const toast = useToast();
   const [search, setSearch] = useState("");
@@ -206,7 +204,6 @@ export function ServicePoliciesClient({
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
         companies={companies}
-        pharmacies={pharmacies}
         serviceTypes={serviceTypes}
         initialData={selectedPolicy}
       />

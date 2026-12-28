@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
 import { Shell } from "@/components/shell";
-import prisma from "@/lib/prisma";
 import { getServicePolicies } from "@/app/actions/service-policies";
 import { ServicePoliciesClient } from "./service-policies-client";
 
@@ -25,8 +24,6 @@ export default async function ServicePoliciesPage() {
     );
   }
 
-  const pharmacies = await prisma.facility.findMany({ where: { deleted_at: null, facility_type: "PHARMACY" }, orderBy: { name: "asc" }, select: { id: true, name: true } });
-
   return (
     <Shell facilityName={session.name} session={session}>
       <div className="space-y-4">
@@ -39,7 +36,6 @@ export default async function ServicePoliciesPage() {
           initialPolicies={policies}
           serviceTypes={serviceTypes}
           companies={companies}
-          pharmacies={pharmacies}
         />
       </div>
     </Shell>
