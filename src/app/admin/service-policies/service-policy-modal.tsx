@@ -14,6 +14,7 @@ interface ServicePolicyModalProps {
   isOpen: boolean;
   onClose: () => void;
   companies: any[];
+  pharmacies: Array<{ id: string; name: string }>;
   serviceTypes: any[];
   initialData: any | null;
 }
@@ -22,6 +23,7 @@ export function ServicePolicyModal({
   isOpen,
   onClose,
   companies,
+  pharmacies,
   serviceTypes,
   initialData,
 }: ServicePolicyModalProps) {
@@ -59,6 +61,7 @@ export function ServicePolicyModal({
   const [maxAttachments, setMaxAttachments] = useState("2");
   const [routineDailyLimit, setRoutineDailyLimit] = useState("2");
   const [chemicalDailyLimit, setChemicalDailyLimit] = useState("2");
+  const [chemicalFacilityIds, setChemicalFacilityIds] = useState<string[]>([]);
   const [chronicIntervalDays, setChronicIntervalDays] = useState("28");
   const [policyYearStartMonth, setPolicyYearStartMonth] = useState("1");
   const [equestrianEmergencyCeiling, setEquestrianEmergencyCeiling] = useState("3000");
@@ -105,6 +108,7 @@ export function ServicePolicyModal({
         setMaxAttachments(String(initialData.pharmacy_config?.max_attachments ?? 2));
         setRoutineDailyLimit(String(initialData.pharmacy_config?.routine_daily_limit ?? 2));
         setChemicalDailyLimit(String(initialData.pharmacy_config?.chemical_daily_limit ?? 2));
+        setChemicalFacilityIds(initialData.pharmacy_config?.chemical_facility_ids ?? []);
         setChronicIntervalDays(String(initialData.pharmacy_config?.chronic_interval_days ?? 28));
         setPolicyYearStartMonth(String(initialData.pharmacy_config?.policy_year_start_month ?? 1));
         setEquestrianEmergencyCeiling(String(initialData.equestrian_config?.emergency_ceiling ?? EQUESTRIAN_CATEGORY_CEILINGS[EQUESTRIAN_CATEGORIES.EMERGENCY]));
@@ -140,6 +144,7 @@ export function ServicePolicyModal({
         setMaxAttachments("2");
         setRoutineDailyLimit("2");
         setChemicalDailyLimit("2");
+        setChemicalFacilityIds([]);
         setChronicIntervalDays("28");
         setPolicyYearStartMonth("1");
         setEquestrianEmergencyCeiling("3000");
@@ -190,6 +195,7 @@ export function ServicePolicyModal({
         max_attachments: Number(maxAttachments) || 2,
         routine_daily_limit: Number(routineDailyLimit),
         chemical_daily_limit: Number(chemicalDailyLimit),
+        chemical_facility_ids: chemicalFacilityIds,
         chronic_interval_days: Number(chronicIntervalDays),
         policy_year_start_month: Number(policyYearStartMonth),
       } : undefined,
@@ -387,6 +393,18 @@ export function ServicePolicyModal({
                   <div className="space-y-1">
                     <label className="text-[10px] font-black text-slate-500">أقصى عدد للمرفقات</label>
                     <Input className="h-8" type="number" min="1" max="5" value={maxAttachments} onChange={(event) => setMaxAttachments(event.target.value)} />
+                  </div>
+                  <div className="col-span-2 space-y-1 border-t border-teal-200 pt-2 dark:border-teal-800">
+                    <p className="text-xs font-black text-slate-500">الصيدليات المسموح لها بصرف الكيميائي</p>
+                    <p className="text-[10px] font-bold text-slate-400">{chemicalFacilityIds.length === 0 ? "لم تُحدَّد صيدلية: يُسمح لكل الصيدليات." : `محصور في ${chemicalFacilityIds.length} صيدلية.`}</p>
+                    <div className="max-h-32 space-y-1 overflow-y-auto">
+                      {pharmacies.map((pharmacy) => (
+                        <label key={pharmacy.id} className="flex cursor-pointer items-center gap-2 text-xs font-bold">
+                          <input type="checkbox" checked={chemicalFacilityIds.includes(pharmacy.id)} onChange={(event) => setChemicalFacilityIds((current) => event.target.checked ? [...current, pharmacy.id] : current.filter((id) => id !== pharmacy.id))} className="rounded border-slate-300 text-teal-600 focus:ring-teal-600" />
+                          {pharmacy.name}
+                        </label>
+                      ))}
+                    </div>
                   </div>
                   {([
                     ["وصفات الروتيني يوميًا", routineDailyLimit, setRoutineDailyLimit, 1, 20],

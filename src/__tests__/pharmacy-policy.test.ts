@@ -70,3 +70,16 @@ describe("pharmacy gross ceiling within the overall ceiling", () => {
     expect(result.remainingAfter).toBeNull();
   });
 });
+
+describe("isChemicalAllowedForFacility", () => {
+  it("يسمح لكل الصيدليات عند عدم التحديد", async () => {
+    const { isChemicalAllowedForFacility } = await import("@/lib/pharmacy/policy");
+    expect(isChemicalAllowedForFacility({ chemical_facility_ids: [] }, "a")).toBe(true);
+    expect(isChemicalAllowedForFacility({}, "a")).toBe(true);
+  });
+  it("يحصر الصرف في الصيدليات المحددة", async () => {
+    const { isChemicalAllowedForFacility } = await import("@/lib/pharmacy/policy");
+    expect(isChemicalAllowedForFacility({ chemical_facility_ids: ["a"] }, "a")).toBe(true);
+    expect(isChemicalAllowedForFacility({ chemical_facility_ids: ["a"] }, "b")).toBe(false);
+  });
+});

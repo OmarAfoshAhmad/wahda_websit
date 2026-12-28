@@ -82,6 +82,7 @@ type PharmacyConfigLike = {
   chemical_coverage_percent: unknown;
   routine_daily_limit: number;
   chemical_daily_limit: number;
+  chemical_facility_ids?: string[];
   chronic_interval_days: number;
   policy_year_start_month: number;
 };
@@ -103,3 +104,10 @@ export function resolvePharmacyCategoryPolicy(policy: PolicyLike, config: Pharma
     policyYearStartMonth: config.policy_year_start_month,
   };
 }
+
+/** الكيميائي لصيدليات محددة فقط إن حُددت في السياسة؛ الفارغة تعني كل الصيدليات. */
+export function isChemicalAllowedForFacility(config: { chemical_facility_ids?: string[] | null }, facilityId: string) {
+  const allowed = config.chemical_facility_ids ?? [];
+  return allowed.length === 0 || allowed.includes(facilityId);
+}
+export const CHEMICAL_FACILITY_MESSAGE = "صرف الكيميائي غير مسموح لهذه الصيدلية";

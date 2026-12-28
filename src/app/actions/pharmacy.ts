@@ -23,6 +23,8 @@ import {
   latestChronicDispense,
   isChronicLockCleared,
   resolvePharmacyCategoryPolicy,
+  isChemicalAllowedForFacility,
+  CHEMICAL_FACILITY_MESSAGE,
   type MedicineCategoryValue,
 } from "@/lib/pharmacy/policy";
 import { cancelTransactionInTx } from "@/lib/transaction-cancel";
@@ -277,6 +279,7 @@ export async function createPharmacyPrescription(input: {
   if (!policy?.pharmacy_config) return { error: "سياسة الصيدلية غير مهيأة" };
   const resolved = resolvePharmacyCategoryPolicy(policy, policy.pharmacy_config, input.category);
   if (!resolved.enabled) return { error: "هذا النوع غير مفعل في سياسة الشركة" };
+  if (input.category === "CHEMICAL" && !isChemicalAllowedForFacility(policy.pharmacy_config, session.id)) return { error: CHEMICAL_FACILITY_MESSAGE };
   const dailyLimit = resolved.dailyLimit ?? 2;
 
   const facility = await prisma.facility.findFirst({ where: { id: session.id, deleted_at: null }, select: { id: true } });
@@ -479,6 +482,7 @@ async function recordPharmacyDispense(tx: Tx, input: {
   if (!policy?.pharmacy_config) throw new PharmacyRuleError("سياسة الصيدلية غير مهيأة");
   const resolved = resolvePharmacyCategoryPolicy(policy, policy.pharmacy_config, input.category);
   if (!resolved.enabled) throw new PharmacyRuleError("هذا النوع غير مفعل في سياسة الشركة");
+  if (input.category === "CHEMICAL" && !isChemicalAllowedForFacility(policy.pharmacy_config, facilityId)) throw new PharmacyRuleError(CHEMICAL_FACILITY_MESSAGE);
   if (input.lines.length === 0) throw new PharmacyRuleError("أدخل بندًا واحدًا على الأقل");
   if (input.lines.some((line) => !Number.isFinite(line.price) || line.price <= 0)) throw new PharmacyRuleError("أدخل سعرًا صحيحًا أكبر من صفر لكل بند");
 
