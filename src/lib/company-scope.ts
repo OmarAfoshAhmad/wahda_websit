@@ -192,7 +192,7 @@ export async function buildFacilityVisibilityWhere(
   };
 }
 
-export const FACILITY_ENTRIES_CLOSED_MESSAGE = "هذه الشركة مغلقة أمام الخصم الجديد من المرافق (إغلاق يدوي أو انتهاء الوثيقة)؛ التقارير متاحة والإدخال للإدارة فقط";
+export const FACILITY_ENTRIES_CLOSED_MESSAGE = "الوثيقة مغلقة ريثما تنتهي الإجراءات";
 
 /** تاريخ اليوم بتوقيت طرابلس YYYY-MM-DD. */
 export function todayInTripoli(now: Date = new Date()): string {
