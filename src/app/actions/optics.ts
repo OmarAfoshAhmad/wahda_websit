@@ -1,5 +1,6 @@
 "use server";
 
+import { getPolicyStatus } from "@/lib/policy-status";
 import prisma from "@/lib/prisma";
 import { orderByIds, rankBeneficiaryIds } from "@/lib/beneficiary-search";
 import { requireActiveFacilitySession, hasPermission } from "@/lib/session-guard";
@@ -199,7 +200,8 @@ export async function getOpticsBeneficiaryDetail(beneficiaryId: string, companyI
         remaining_balance: dynamicRemaining,
         total_balance: opticsCeiling,
         hasCustomCeiling,
-        company: companyData
+        company: companyData,
+        policy_status: await getPolicyStatus(session, companyId),
       },
       yearlyConsumed
     };

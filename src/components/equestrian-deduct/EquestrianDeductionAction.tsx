@@ -212,7 +212,7 @@ export function EquestrianDeductionAction() {
               }
               handleDeduct();
             }}
-            disabled={deducting}
+            disabled={deducting || Boolean((beneficiary as { policy_status?: { blocked?: boolean } }).policy_status?.blocked)}
             className="w-full h-12 bg-teal-600 hover:bg-teal-700 text-white font-black text-base shadow-lg shadow-teal-600/20 rounded-lg transition-all"
           >
             {deducting ? <Loader2 className="h-5 w-5 animate-spin" /> : "تأكيد وخصم الآن"}

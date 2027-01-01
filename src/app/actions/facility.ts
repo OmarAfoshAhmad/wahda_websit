@@ -9,7 +9,6 @@ import ExcelJS from "exceljs";
 import { revalidatePath } from "next/cache";
 import {
   getAllPermissionsEnabled,
-  getDefaultPermissionsForRole,
   getDefaultFacilityPermissions,
   isPermissionAllowedForRole,
   normalizeManagerPermissionsForRole,

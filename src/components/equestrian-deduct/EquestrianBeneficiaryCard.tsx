@@ -1,7 +1,8 @@
 "use client";
 
+import { PolicyStatusBanner, type PolicyStatusView } from "@/components/policy-status-banner";
 import React from "react";
-import { AlertCircle, Shield, Calendar, ArrowLeftRight } from "lucide-react";
+import { AlertCircle, Shield, ArrowLeftRight } from "lucide-react";
 import { Card, Badge } from "@/components/ui";
 import { formatCurrency } from "@/lib/money";
 import { useEquestrianDeductContext } from "./EquestrianDeductContext";
@@ -86,10 +87,7 @@ export function EquestrianBeneficiaryCard() {
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 px-3 py-2 text-[11px] font-bold text-slate-500">
-        <Calendar className="h-3.5 w-3.5 text-teal-600 shrink-0" />
-        <span>صلاحية السقف: الوثيقة الحالية للجهة (أو السنة الميلادية {new Date().getFullYear()} قبل أول تجديد)</span>
-      </div>
+      <PolicyStatusBanner status={(beneficiary as { policy_status?: PolicyStatusView }).policy_status} />
 
       {/* تنبيه حالة المستفيد */}
       {isSuspended && (
