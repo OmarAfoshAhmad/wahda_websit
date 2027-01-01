@@ -9,7 +9,7 @@ import { canAccessAdmin } from "@/lib/permissions";
 import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
 import prisma from "@/lib/prisma";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
-import { ACTIVE_DISPENSE_WHERE, type DispenseFilterParams } from "@/lib/pharmacy/dispense-filter";
+import { ACTIVE_DISPENSE_WHERE, CURRENT_POLICY_DISPENSE_WHERE, type DispenseFilterParams } from "@/lib/pharmacy/dispense-filter";
 
 type Search = DispenseFilterParams & { order?: string; tab?: string };
 
@@ -52,7 +52,7 @@ export default async function PharmacyCompanyPage({ params, searchParams }: { pa
   const config = policy.pharmacy_config!;
   const enabledCategories = ([config.routine_enabled ? "ROUTINE" : null, config.chronic_enabled ? "CHRONIC" : null, config.chemical_enabled ? "CHEMICAL" : null] as const)
     .filter((value): value is "ROUTINE" | "CHRONIC" | "CHEMICAL" => value !== null);
-  const transactionsCount = await prisma.pharmacyDispense.count({ where: { company_id: company.id, ...ACTIVE_DISPENSE_WHERE, ...(staff ? {} : { facility_id: session.id }) } });
+  const transactionsCount = await prisma.pharmacyDispense.count({ where: { AND: [{ company_id: company.id, ...(staff ? {} : { facility_id: session.id }) }, ACTIVE_DISPENSE_WHERE, CURRENT_POLICY_DISPENSE_WHERE] } });
   const ceiling = policy.ceiling_amount === null ? null : Number(policy.ceiling_amount);
   const copay = 100 - Number(policy.coverage_percent);
   const base = `/admin/pharmacy-services/${company.id}`;

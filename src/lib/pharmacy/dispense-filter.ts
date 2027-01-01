@@ -8,6 +8,8 @@ export const DISPENSE_CATEGORIES: Record<MedicineCategory, string> = { ROUTINE: 
 export type DispenseFilterParams = { q?: string; view?: string; category?: string; company?: string; facility?: string; from?: string; to?: string; page?: string };
 
 export const ACTIVE_DISPENSE_WHERE: Prisma.PharmacyDispenseWhereInput = { status: "COMPLETED", transaction: { is_cancelled: false } };
+/** حركات الوثيقة النشطة للشركة فقط؛ حركات الوثائق السابقة في الأرشيف (كبقية الخدمات). */
+export const CURRENT_POLICY_DISPENSE_WHERE: Prisma.PharmacyDispenseWhereInput = { transaction: { policy_period: { status: "ACTIVE" } } };
 export const DELETED_DISPENSE_WHERE: Prisma.PharmacyDispenseWhereInput = { OR: [{ status: "CANCELLED" }, { transaction: { is_cancelled: true } }] };
 
 /**
@@ -18,6 +20,7 @@ export function buildDispenseWhere(params: DispenseFilterParams, scope: { allowe
   const base: Prisma.PharmacyDispenseWhereInput = {
     company_id: params.company && scope.allowedCompanyIds.includes(params.company) ? params.company : { in: scope.allowedCompanyIds },
     ...(scope.facilityId ? { facility_id: scope.facilityId } : {}),
+    AND: [CURRENT_POLICY_DISPENSE_WHERE],
   };
   const and: Prisma.PharmacyDispenseWhereInput[] = [];
   if (params.category && params.category in DISPENSE_CATEGORIES) and.push({ medicine_category: params.category as MedicineCategory });
@@ -30,7 +33,7 @@ export function buildDispenseWhere(params: DispenseFilterParams, scope: { allowe
   if (params.from || params.to) {
     and.push({ created_at: { ...(params.from ? { gte: getStartOfDayTripoli(params.from) } : {}), ...(params.to ? { lte: getEndOfDayTripoli(params.to) } : {}) } });
   }
-  const filtered: Prisma.PharmacyDispenseWhereInput = and.length ? { ...base, AND: and } : base;
+  const filtered: Prisma.PharmacyDispenseWhereInput = and.length ? { ...base, AND: [CURRENT_POLICY_DISPENSE_WHERE, ...and] } : base;
   const deletedView = params.view === "deleted";
   return { filtered, deletedView, where: { AND: [filtered, deletedView ? DELETED_DISPENSE_WHERE : ACTIVE_DISPENSE_WHERE] } as Prisma.PharmacyDispenseWhereInput };
 }
