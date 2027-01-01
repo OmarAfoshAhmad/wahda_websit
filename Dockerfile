@@ -1,4 +1,4 @@
-FROM node:20-bookworm-slim AS base
+FROM node:22-bookworm-slim AS base
 RUN apt-get update \
     && apt-get install -y --no-install-recommends openssl \
     && rm -rf /var/lib/apt/lists/*
@@ -24,10 +24,10 @@ RUN --mount=type=secret,id=build_env \
     export $(cat /run/secrets/build_env) && \
     NEXT_DEPLOYMENT_ID="$(node -e 'process.stdout.write(require("node:crypto").randomUUID())')" npm run build
 
-FROM node:20-bookworm AS runner
+FROM node:22-bookworm AS runner
 WORKDIR /app
 
-# node:20-bookworm includes openssl (needed by Prisma to detect libssl version)
+# node:22-bookworm includes openssl (needed by Prisma to detect libssl version)
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
