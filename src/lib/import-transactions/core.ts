@@ -36,7 +36,7 @@ import {
   setFamilyBalance
 } from "./migration";
 import { findCompanyByCardNumber } from "@/lib/insurance/company-matcher";
-import { getCurrentInitialBalance } from "@/lib/initial-balance";
+import { INITIAL_BALANCE } from "@/lib/config";
 
 async function requireFamilyCompanyId(baseCard: string): Promise<string> {
   const company = await findCompanyByCardNumber(baseCard);
@@ -208,7 +208,7 @@ export async function processTransactionImport(
     const cleanupOldSettlementsEnabled = replaceOldImports && options?.cleanupOldSettlements !== false;
     const personalDeduction = options?.personalDeduction === true;
     const autoCreateMissing = options?.autoCreateMissing === true;
-    const initialBalance = autoCreateMissing ? await getCurrentInitialBalance() : 0;
+    const initialBalance = autoCreateMissing ? INITIAL_BALANCE : 0;
 
     // 2. Build lookup
     const lookup = await buildCardLookup();

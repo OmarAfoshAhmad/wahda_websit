@@ -4,7 +4,7 @@ import prisma from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { requireActiveFacilitySession, hasPermission } from "@/lib/session-guard";
 import { clearAllCaches } from "@/lib/insurance/company-matcher";
-import { getCurrentInitialBalance } from "@/lib/initial-balance";
+import { INITIAL_BALANCE } from "@/lib/config";
 import { recordAudit } from "@/lib/audit";
 
 export async function createCompany(data: {
@@ -171,7 +171,7 @@ export async function updateCompany(id: string, data: {
       oldCompany &&
       data.general_ceiling !== (oldCompany.general_ceiling !== null ? Number(oldCompany.general_ceiling) : null)
     ) {
-      const newCeiling = data.general_ceiling !== null ? data.general_ceiling : await getCurrentInitialBalance();
+      const newCeiling = data.general_ceiling !== null ? data.general_ceiling : INITIAL_BALANCE;
       await prisma.$executeRaw`
         UPDATE "Beneficiary"
         SET 

@@ -2,7 +2,7 @@
 
 import prisma from "@/lib/prisma";
 import { requireActiveFacilitySession, hasPermission } from "@/lib/session-guard";
-import { getCurrentInitialBalance } from "@/lib/initial-balance";
+import { INITIAL_BALANCE } from "@/lib/config";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { logger } from "@/lib/logger";
 import { assertCompanyAccessForSession } from "@/lib/company-scope";
@@ -445,7 +445,7 @@ export async function bulkRenewBalance(formData: FormData) {
   if ("error" in groupScope) return groupScope;
 
   try {
-    const initialBalance = await getCurrentInitialBalance();
+    const initialBalance = INITIAL_BALANCE;
 
     const result = await prisma.$transaction(async (tx) => {
       const beneficiaries = await tx.$queryRaw<

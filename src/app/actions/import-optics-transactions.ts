@@ -1,6 +1,6 @@
 "use server";
 
-import { getCurrentInitialBalance } from "@/lib/initial-balance";
+import { INITIAL_BALANCE } from "@/lib/config";
 
 import { recordAudit } from "@/lib/audit";
 
@@ -478,7 +478,7 @@ export async function importOpticsTransactionsAction(
       : null;
 
     const startingBalance = !dryRun && autoCreateMissing && targetCompany
-      ? Number(targetCompany.general_ceiling ?? await getCurrentInitialBalance())
+      ? Number(targetCompany.general_ceiling ?? INITIAL_BALANCE)
       : 0;
     const extraIds = companyId ? [companyId] : [];
     const companyIds = Array.from(

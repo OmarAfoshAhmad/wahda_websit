@@ -1,40 +1,24 @@
 "use client";
 
-import React, { useActionState, useEffect, useState } from "react";
+import React, { useActionState, useState } from "react";
 import Link from "next/link";
-import { KeyRound, Loader2, CheckCircle2, Eye, EyeOff, Wallet, MessageSquare } from "lucide-react";
+import { KeyRound, Loader2, CheckCircle2, Eye, EyeOff, MessageSquare } from "lucide-react";
 import { voluntaryChangePassword } from "@/app/actions/auth";
-import { updateInitialBalance, updateOtpSettings, updateWahdaAllocationWindow } from "@/app/actions/system-settings";
+import { updateOtpSettings } from "@/app/actions/system-settings";
 import { Button, Input, Card } from "@/components/ui";
-import { formatCurrency } from "@/lib/money";
 
 type SettingsPageClientProps = {
-  initialBalance: number;
   otpSettings: { provider: string; apiKey: string; senderId: string; apiUrl: string; otpLength: number; otpExpiry: number; facilityName: string };
-  canManageInitialBalance: boolean;
-  canManageSystemFeatures: boolean;
-  wahdaAllocationWindowEnabled: boolean;
+  canManageSystem: boolean;
 };
 
-export function SettingsPageClient({ initialBalance, otpSettings, canManageInitialBalance, canManageSystemFeatures, wahdaAllocationWindowEnabled }: SettingsPageClientProps) {
+export function SettingsPageClient({ otpSettings, canManageSystem }: SettingsPageClientProps) {
   const [passwordState, passwordAction, isPasswordPending] = useActionState(voluntaryChangePassword, undefined);
-  const [balanceState, balanceAction, isBalancePending] = useActionState(updateInitialBalance, undefined);
   const [otpState, otpAction, isOtpPending] = useActionState(updateOtpSettings, undefined);
-  const [featureState, featureAction, isFeaturePending] = useActionState(updateWahdaAllocationWindow, undefined);
 
   const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  const currentBalance = typeof balanceState?.value === "number" ? balanceState.value : initialBalance;
-  const allocationEnabled = typeof featureState?.enabled === "boolean" ? featureState.enabled : wahdaAllocationWindowEnabled;
-
-  useEffect(() => {
-    if (typeof featureState?.enabled === "boolean") {
-      window.dispatchEvent(new CustomEvent("wahda-allocation-setting-changed", {
-        detail: { enabled: featureState.enabled },
-      }));
-    }
-  }, [featureState?.enabled]);
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10 sm:px-6">
@@ -52,82 +36,7 @@ export function SettingsPageClient({ initialBalance, otpSettings, canManageIniti
           <p className="mt-2 text-sm font-medium text-slate-500 dark:text-slate-400">إدارة كلمة المرور والإعدادات العامة للنظام.</p>
         </div>
 
-        {canManageInitialBalance ? (
-          <Card className="p-6">
-            <div className="mb-4 flex items-center gap-2">
-              <Wallet className="h-5 w-5 text-emerald-600" />
-              <h3 className="text-lg font-black text-slate-900 dark:text-white">الرصيد الابتدائي للمستفيد الجديد</h3>
-            </div>
-
-            <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">
-              القيمة الحالية: <span className="font-black text-slate-900 dark:text-white">{formatCurrency(currentBalance)} د.ل</span>
-            </p>
-            <p className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-300">
-              تنبيه: أي تغيير هنا يطبق على السجلات الجديدة فقط، ولا يغير أرصدة المستفيدين المضافين سابقاً.
-            </p>
-
-            <form action={balanceAction} className="space-y-4">
-              {balanceState?.error ? (
-                <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/20 dark:text-red-400">{balanceState.error}</div>
-              ) : null}
-
-              {balanceState?.success ? (
-                <div className="rounded-md border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700 dark:border-green-900 dark:bg-green-950/20 dark:text-green-400">{balanceState.success}</div>
-              ) : null}
-
-              <div className="space-y-2">
-                <label className="block text-xs font-black uppercase tracking-[0.18em] text-slate-400">الرصيد الجديد</label>
-                <Input
-                  name="initialBalance"
-                  type="number"
-                  defaultValue={currentBalance}
-                  min={1}
-                  max={1000000}
-                  step={1}
-                  className="h-12 text-sm"
-                  required
-                />
-              </div>
-
-              <Button type="submit" disabled={isBalancePending} className="h-12">
-                {isBalancePending ? (
-                  <span className="flex items-center justify-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    جارٍ الحفظ...
-                  </span>
-                ) : (
-                  "حفظ الرصيد الابتدائي"
-                )}
-              </Button>
-            </form>
-          </Card>
-        ) : null}
-
-        {canManageSystemFeatures ? (
-          <Card className="p-6">
-            <div className="mb-4 flex items-center gap-2">
-              <Wallet className="h-5 w-5 text-blue-600" />
-              <h3 className="text-lg font-black text-slate-900 dark:text-white">مخصص مصرف الوحدة</h3>
-            </div>
-            <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">
-              المنظومة موحدة دائمًا وتعرض جميع الخدمات. هذا الخيار يتحكم في إظهار أو إخفاء رابط ونافذة مخصص مصرف الوحدة بالكامل.
-            </p>
-            {featureState?.error ? <div className="mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{featureState.error}</div> : null}
-            {featureState?.success ? <div className="mb-3 rounded-md border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{featureState.success}</div> : null}
-            <form action={featureAction} className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <p className="font-bold text-slate-900 dark:text-white">الحالة الحالية: {allocationEnabled ? "ظاهرة" : "مخفية"}</p>
-                <p className="text-xs text-slate-500">لا يؤثر الإخفاء على البيانات أو الحركات السابقة أو خدمات الأسنان والبصريات والعلاج الطبيعي، لكنه يخفي مدخل المخصص كاملًا.</p>
-              </div>
-              <input type="hidden" name="enabled" value={allocationEnabled ? "false" : "true"} />
-              <Button type="submit" disabled={isFeaturePending} variant={allocationEnabled ? "outline" : "primary"}>
-                {isFeaturePending ? "جارٍ الحفظ..." : allocationEnabled ? "إخفاء النافذة" : "إظهار النافذة"}
-              </Button>
-            </form>
-          </Card>
-        ) : null}
-
-        {canManageInitialBalance ? (
+        {canManageSystem ? (
           <Card className="p-6">
             <div className="mb-4 flex items-center gap-2">
               <MessageSquare className="h-5 w-5 text-blue-600" />

@@ -4,7 +4,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getSessionWithFreshPermissions } from "@/lib/session-guard";
-import { getCurrentInitialBalance } from "@/lib/initial-balance";
+import { INITIAL_BALANCE } from "@/lib/config";
 import { BASE_BALANCE_SPENT_SUM_SQL } from "@/lib/base-balance-ledger";
 import { recordAudit } from "@/lib/audit";
 import { addMonthsKeepingMonthEnd } from "@/lib/policy-extension";
@@ -109,7 +109,7 @@ export async function previewNewPolicyPeriod(input: { companyId: string; startsO
   if ("error" in dates) return { error: dates.error };
   const active = await activePeriodOf(input.companyId);
   if (!active) return { error: "لا توجد وثيقة نشطة لهذه الجهة" };
-  const initialBalance = await getCurrentInitialBalance();
+  const initialBalance = INITIAL_BALANCE;
   const [late] = await prisma.$queryRaw<Array<{ count: number; spent: number }>>`
     SELECT COUNT(*)::int AS count, ${BASE_BALANCE_SPENT_SUM_SQL}::float8 AS spent
     FROM "Transaction" t WHERE t.policy_period_id = ${active.id} AND ${fromDateSql(input.startsOn)}
@@ -153,7 +153,7 @@ export async function openNewPolicyPeriod(input: { companyId: string; name: stri
   if (input.confirmName.trim() !== name) return { error: "للتأكيد اكتب اسم الوثيقة الجديدة كما هو" };
   const dates = parseDates(input.startsOn, input.endsOn);
   if ("error" in dates) return { error: dates.error };
-  const initialBalance = await getCurrentInitialBalance();
+  const initialBalance = INITIAL_BALANCE;
   const companyId = input.companyId;
 
   try {

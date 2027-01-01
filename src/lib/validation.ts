@@ -148,14 +148,6 @@ export const createBeneficiarySchema = z.object({
   company_id: z.string().min(1, "معرف الشركة غير صالح").max(100, "معرف الشركة غير صالح").optional(),
 });
 
-export const updateInitialBalanceSchema = z.object({
-  initialBalance: z.coerce
-    .number()
-    .int("يجب إدخال رقم صحيح")
-    .min(1, "الحد الأدنى 1")
-    .max(1_000_000, "الحد الأقصى 1,000,000"),
-});
-
 export const beneficiaryAuthSchema = z.object({
   card_number: z.string().min(1, "رقم البطاقة مطلوب").max(50, "رقم البطاقة طويل جداً"),
   pin: z.string().max(6, "PIN يجب أن يكون 6 أرقام").optional(),

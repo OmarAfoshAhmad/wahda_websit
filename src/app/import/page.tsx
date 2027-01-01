@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { Shell } from "@/components/shell";
 import { ImportUploader } from "@/components/import-uploader";
 import { Badge } from "@/components/ui";
-import { getCurrentInitialBalance } from "@/lib/initial-balance";
+import { INITIAL_BALANCE } from "@/lib/config";
 
 export default async function ImportPage() {
   const session = await getSessionWithFreshPermissions();
@@ -13,7 +13,7 @@ export default async function ImportPage() {
     redirect("/dashboard");
   }
 
-  const initialBalance = await getCurrentInitialBalance();
+  const initialBalance = INITIAL_BALANCE;
 
   return (
     <Shell facilityName={session.name} session={session}>

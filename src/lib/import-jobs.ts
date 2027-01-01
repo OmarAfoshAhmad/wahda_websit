@@ -3,7 +3,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { z } from "zod";
 import ExcelJS from "exceljs";
 import prisma from "@/lib/prisma";
-import { getCurrentInitialBalance } from "@/lib/initial-balance";
+import { INITIAL_BALANCE } from "@/lib/config";
 import { normalizeCardNumber, canonicalizeCardNumber, personKey } from "@/lib/normalize";
 import { ensureCardNumberAvailability, suspensionFields } from "@/app/actions/beneficiary/utils";
 
@@ -446,7 +446,7 @@ export async function getImportJobSnapshot(jobId: string, username?: string) {
 }
 
 export async function processImportJob(jobId: string, username: string) {
-  const initialBalance = await getCurrentInitialBalance();
+  const initialBalance = INITIAL_BALANCE;
 
   // جلب جميع شركات التأمين النشطة
   const activeCompanies = await prisma.insuranceCompany.findMany({

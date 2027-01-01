@@ -8,7 +8,7 @@ import type { CardNumberingStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { hasPermission } from "@/lib/session-guard";
 import { cleanImportText, parseDateParts, escapeRegex } from "@/lib/card-import-utils";
-import { getCurrentInitialBalance } from "@/lib/initial-balance";
+import { INITIAL_BALANCE } from "@/lib/config";
 
 export type CardNumberingItem = {
   name: string;
@@ -711,10 +711,8 @@ export async function migrateCardNumberingAction(ids: string[]) {
   const changes = []; // لتخزين التغييرات لأغراض التراجع
 
   try {
-    const [companies, initialBalance] = await Promise.all([
-      prisma.insuranceCompany.findMany({ where: { deleted_at: null } }),
-      getCurrentInitialBalance(),
-    ]);
+    const companies = await prisma.insuranceCompany.findMany({ where: { deleted_at: null } });
+    const initialBalance = INITIAL_BALANCE;
     const sortedCompanies = [...companies].sort((a, b) => b.code.length - a.code.length);
 
     const items = await prisma.cardNumberingArchive.findMany({

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
@@ -17,7 +17,6 @@ import { PharmacyOnboardingGate } from "./pharmacy/pharmacy-onboarding-gate";
 import { hasPermission } from "@/lib/permissions";
 import { canUseFacilityReports } from "@/lib/facility-report-access";
 import { 
-  BASE_NAV, 
   MANAGER_NAV, 
   MAINTENANCE_NAV, 
   EMPLOYEE_HOME_NAV,
@@ -29,7 +28,7 @@ import {
   EQUESTRIAN_NAV,
   PHARMACY_NAV
 } from "@/lib/navigation";
-import type { ManagerPermissions, Session } from "@/lib/permissions";
+import type { Session } from "@/lib/permissions";
 
 const safeLogout = async () => {
   try { await logout(); } catch { window.location.href = "/login"; }
@@ -53,13 +52,6 @@ function NavLink({ item, isActive }: { item: any, isActive: boolean }) {
   );
 }
 
-function filterNavByPermission<T extends { perm?: keyof ManagerPermissions }>(
-  items: ReadonlyArray<T>,
-  session: Session,
-): T[] {
-  return items.filter((item) => !item.perm || hasPermission(session, item.perm));
-}
-
 export function Shell({
   children,
   facilityName,
@@ -71,30 +63,6 @@ export function Shell({
 }) {
   const pathname = usePathname() || "";
   const [isMaintenanceOpen, setIsMaintenanceOpen] = useState(false);
-  const [allocationWindowEnabled, setAllocationWindowEnabled] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    fetch("/api/ui-settings", { cache: "no-store" })
-      .then((response) => response.ok ? response.json() : null)
-      .then((data) => {
-        if (active && typeof data?.wahdaAllocationWindowEnabled === "boolean") {
-          setAllocationWindowEnabled(data.wahdaAllocationWindowEnabled);
-        }
-      })
-      .catch(() => undefined);
-
-    const onSettingChanged = (event: Event) => {
-      const enabled = (event as CustomEvent<{ enabled?: boolean }>).detail?.enabled;
-      if (typeof enabled === "boolean") setAllocationWindowEnabled(enabled);
-    };
-    window.addEventListener("wahda-allocation-setting-changed", onSettingChanged);
-    return () => {
-      active = false;
-      window.removeEventListener("wahda-allocation-setting-changed", onSettingChanged);
-    };
-  }, []);
-
   const isAdmin = session.role_v2 === "SUPER_ADMIN" || (!session.role_v2 && session.is_admin);
   const isManager = session.role_v2 === "MANAGER" || session.role_v2 === "COMPANY_ADMIN" || (!session.role_v2 && session.is_manager);
   const isEmployee = session.role_v2 === "EMPLOYEE" || (!session.role_v2 && session.is_employee);
@@ -103,9 +71,6 @@ export function Shell({
   const permsHash = useMemo(() => JSON.stringify(session.manager_permissions), [session.manager_permissions]);
 
   const allNav = useMemo(() => {
-    const filteredBaseNav = allocationWindowEnabled === true
-      ? filterNavByPermission(BASE_NAV, session)
-      : [];
     const filteredManagerNav = MANAGER_NAV.filter(item => hasPermission(session, item.perm));
 
     // 3. Extra Tabs
@@ -118,7 +83,6 @@ export function Shell({
 
     if (isAdmin) {
       return [
-        ...filteredBaseNav, 
         ...(showDentalTab ? [DENTAL_NAV] : []),
         ...(showOpticsTab ? [OPTICS_NAV] : []),
         ...(showPhysiotherapyTab ? [PHYSIOTHERAPY_NAV] : []),
@@ -130,9 +94,7 @@ export function Shell({
 
     if (isManager || isEmployee) {
       return [
-        ...(isEmployee && showCashClaim
-          ? [EMPLOYEE_HOME_NAV, ...filteredBaseNav]
-          : filteredBaseNav),
+        ...(isEmployee && showCashClaim ? [EMPLOYEE_HOME_NAV] : []),
         ...(showDentalTab ? [DENTAL_NAV] : []),
         ...(showOpticsTab ? [OPTICS_NAV] : []),
         ...(showPhysiotherapyTab ? [PHYSIOTHERAPY_NAV] : []),
@@ -143,7 +105,6 @@ export function Shell({
     }
 
     return [
-      ...filteredBaseNav,
       ...(canUseFacilityReports(session) ? [FACILITY_REPORTS_NAV] : []),
       ...(hasPermission(session, "manage_facility_staff") && !session.parent_facility_id ? [FACILITY_STAFF_NAV] : []),
       ...(showDentalTab ? [DENTAL_NAV] : []),
@@ -152,7 +113,7 @@ export function Shell({
       ...(showEquestrianTab ? [EQUESTRIAN_NAV] : []),
       ...(showPharmacyTab ? [PHARMACY_NAV] : []),
     ];
-  }, [isAdmin, isManager, isEmployee, canUseCashClaim, allocationWindowEnabled, permsHash, session]);
+  }, [isAdmin, isManager, isEmployee, canUseCashClaim, permsHash, session]);
 
   const filteredMaintenanceNav = useMemo(() => {
     return MAINTENANCE_NAV.filter(item => {

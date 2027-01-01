@@ -47,10 +47,3 @@ export async function getPolicyExpiryEnforced(): Promise<boolean> {
   const value = await getSystemSetting(ENFORCE_POLICY_EXPIRY_KEY, "false");
   return value.trim().toLowerCase() === "true";
 }
-
-export const SHOW_WAHDA_ALLOCATION_WINDOW_KEY = "SHOW_WAHDA_ALLOCATION_WINDOW";
-
-export async function getWahdaAllocationWindowEnabled(): Promise<boolean> {
-  const value = await getSystemSetting(SHOW_WAHDA_ALLOCATION_WINDOW_KEY, "true");
-  return value.trim().toLowerCase() !== "false";
-}

@@ -3,7 +3,7 @@
 import { TransactionType } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import ExcelJS from "exceljs";
-import { getCurrentInitialBalance } from "@/lib/initial-balance";
+import { INITIAL_BALANCE } from "@/lib/config";
 
 function getWaadFacilityId(): string {
   const id = process.env.WAAD_FACILITY_ID;
@@ -326,7 +326,7 @@ export async function processLegacyTransactionsImport(
   username: string,
 ): Promise<{ result?: LegacyImportResult; error?: string }> {
   try {
-    const initialBalance = await getCurrentInitialBalance();
+    const initialBalance = INITIAL_BALANCE;
     const { rows, warnings } = await readRowsFromWorkbook(fileBuffer);
     if (rows.length === 0) {
       return { error: "الملف لا يحتوي على حركات صالحة." };

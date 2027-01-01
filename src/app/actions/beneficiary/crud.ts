@@ -4,9 +4,8 @@ import prisma from "@/lib/prisma";
 import { requireActiveFacilitySession, hasPermission } from "@/lib/session-guard";
 import { updateBeneficiarySchema, createBeneficiarySchema } from "@/lib/validation";
 import { getAllowedCompanyIds } from "@/lib/company-scope";
-import { getCurrentInitialBalance } from "@/lib/initial-balance";
+import { INITIAL_BALANCE } from "@/lib/config";
 import { matchCompanyByCardNumber } from "@/lib/insurance/company-matcher";
-import { getLedgerRemainingByBeneficiaryId } from "@/lib/ledger-balance";
 import { roundCurrency } from "@/lib/money";
 import { calculateBaseRemaining } from "@/lib/base-balance-ledger";
 import { getBaseBalanceSpent } from "@/lib/tx-balance-guard";
@@ -14,45 +13,6 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { logger } from "@/lib/logger";
 import { normalizePersonName } from "@/lib/normalize";
 import * as utils from "./utils";
-
-export async function getBeneficiaryByCard(card_number: string) {
-  const session = await requireActiveFacilitySession();
-  if (!session) {
-    return { error: "غير مصرح" };
-  }
-
-  const normalizedCardNumber = utils.normalizeCardNumber(card_number);
-
-  if (!normalizedCardNumber || normalizedCardNumber.length > 50) {
-    return { error: "رقم البطاقة غير صالح" };
-  }
-
-  try {
-    const allowedCompanyIds = await getAllowedCompanyIds(session);
-    const beneficiary = await prisma.beneficiary.findFirst({
-      where: {
-        card_number: { equals: normalizedCardNumber, mode: "insensitive" },
-        deleted_at: null,
-        OR: [{ company_id: { in: allowedCompanyIds } }, { company_id: null }],
-      },
-      select: { id: true, name: true, card_number: true, status: true, total_balance: true },
-    });
-
-    if (!beneficiary) return { error: "المستفيد غير موجود" };
-
-    const totalBalance = Number(beneficiary.total_balance);
-    return {
-      beneficiary: {
-        ...beneficiary,
-        total_balance: totalBalance,
-        remaining_balance: await getLedgerRemainingByBeneficiaryId(beneficiary.id, totalBalance),
-      },
-    };
-  } catch (error: unknown) {
-    logger.error("Get beneficiary by card error", { error: String(error) });
-    return { error: "تعذر جلب بيانات المستفيد" };
-  }
-}
 
 export async function createBeneficiary(data: {
   name: string;
@@ -76,7 +36,7 @@ export async function createBeneficiary(data: {
   const parsedBirthDate = utils.parseBirthDate(payload.birth_date);
   const birthYearOnly = !!parsedBirthDate && utils.isBirthYearOnly(payload.birth_date);
   const requestedCompanyId = payload.company_id?.trim() || undefined;
-  const initialBalance = await getCurrentInitialBalance();
+  const initialBalance = INITIAL_BALANCE;
 
   try {
     const allowedCompanyIds = await getAllowedCompanyIds(session);

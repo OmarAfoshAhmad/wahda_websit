@@ -10,7 +10,6 @@ vi.mock("@/lib/session-guard", () => ({
   hasPermission: (_session: unknown, permission: string) => permission !== "manage_companies" || actor.canManageCompanies,
 }));
 vi.mock("@/lib/company-scope", () => ({ getAllowedCompanyIds: async () => actor.allowedCompanyIds }));
-vi.mock("@/lib/initial-balance", () => ({ getCurrentInitialBalance: async () => 600 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 
 const suffix = Date.now().toString();

@@ -1,7 +1,5 @@
 import { 
-  WalletCards,
   CalendarRange,
-  Archive,
   Building2, 
   ClipboardList, 
   DatabaseBackup, 
@@ -13,11 +11,6 @@ import {
   Shield
 } from "lucide-react";
 import type { ManagerPermissions } from "./permissions";
-
-export const BASE_NAV = [
-  { name: "المخصص", href: "/dashboard", icon: WalletCards, perm: undefined },
-  { name: "أرشيف الوثائق", href: "/archive", icon: Archive, perm: undefined },
-];
 
 export const MANAGER_NAV = [
   { name: "المرافق الصحية", href: "/admin/facilities", icon: Building2, perm: "view_facilities" as keyof ManagerPermissions },
