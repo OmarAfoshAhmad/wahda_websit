@@ -386,6 +386,7 @@ export default async function EquestrianCompanyPage({
       name: string;
       card_number: string;
       birth_date: Date | null;
+      birth_year_only: boolean;
       status: string;
       total_balance: number;
       is_legacy_card: boolean;
@@ -399,6 +400,7 @@ export default async function EquestrianCompanyPage({
         b.name,
         b.card_number,
         b.birth_date,
+        b.birth_year_only,
         b.status,
         b.total_balance::float,
         b.is_legacy_card,
@@ -444,6 +446,7 @@ export default async function EquestrianCompanyPage({
         name: b.name,
         card_number: b.card_number,
         birth_date: b.birth_date,
+        birth_year_only: b.birth_year_only,
         status: dynamicStatus,
         completed_via: b.completed_via,
         total_balance: total,
@@ -1146,7 +1149,7 @@ export default async function EquestrianCompanyPage({
                             </div>
                             <p className="mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">بطاقة: {beneficiary.card_number}</p>
                             {beneficiary.birth_date && (
-                              <p className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">{formatDateTripoli(beneficiary.birth_date, "en-GB")}</p>
+                              <p className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">{(beneficiary.birth_year_only ? String(new Date(beneficiary.birth_date).getUTCFullYear()) : formatDateTripoli(beneficiary.birth_date, "en-GB"))}</p>
                             )}
                             {!isDeletedView && (
                               <div className="mt-1.5 flex gap-3 text-xs font-bold">
@@ -1199,7 +1202,7 @@ export default async function EquestrianCompanyPage({
                                       id: beneficiary.id,
                                       name: beneficiary.name,
                                       card_number: beneficiary.card_number,
-                                      birth_date: beneficiary.birth_date ? new Date(beneficiary.birth_date).toISOString().slice(0, 10) : "",
+                                      birth_date: beneficiary.birth_date ? new Date(beneficiary.birth_date).toISOString().slice(0, beneficiary.birth_year_only ? 4 : 10) : "",
                                       status: beneficiary.status,
                                       is_legacy_card: beneficiary.in_import_file,
                                       total_balance: Number(beneficiary.total_balance),
@@ -1293,7 +1296,7 @@ export default async function EquestrianCompanyPage({
                             <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
                               <span className="inline-flex items-center gap-2">
                                 <CalendarDays className="h-4 w-4 text-slate-400 dark:text-slate-500" />
-                                {beneficiary.birth_date ? formatDateTripoli(beneficiary.birth_date, "en-GB") : "غير مسجل"}
+                                {beneficiary.birth_date ? (beneficiary.birth_year_only ? String(new Date(beneficiary.birth_date).getUTCFullYear()) : formatDateTripoli(beneficiary.birth_date, "en-GB")) : "غير مسجل"}
                               </span>
                             </td>
                             {!isDeletedView && (
@@ -1350,7 +1353,7 @@ export default async function EquestrianCompanyPage({
                                             id: beneficiary.id,
                                             name: beneficiary.name,
                                             card_number: beneficiary.card_number,
-                                            birth_date: beneficiary.birth_date ? new Date(beneficiary.birth_date).toISOString().slice(0, 10) : "",
+                                            birth_date: beneficiary.birth_date ? new Date(beneficiary.birth_date).toISOString().slice(0, beneficiary.birth_year_only ? 4 : 10) : "",
                                             status: beneficiary.status,
                                             is_legacy_card: beneficiary.in_import_file,
                                             total_balance: Number(beneficiary.total_balance),
