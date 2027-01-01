@@ -10,6 +10,8 @@ import { recordAudit } from "@/lib/audit";
 import { addMonthsKeepingMonthEnd } from "@/lib/policy-extension";
 import { getPolicyExpiryEnforced, setSystemSetting, ENFORCE_POLICY_EXPIRY_KEY } from "@/lib/system-settings";
 import { todayInTripoli } from "@/lib/company-scope";
+import { planChronicCarryOver, type ChronicCarryRow, type ChronicCarryStatus, type ChronicDrugLink } from "@/lib/chronic-carry-over";
+import { ACTIVE_DISPENSE } from "@/lib/pharmacy/summary";
 import { planPhoneCarryOver, type CarryRow, type CarryStatus } from "@/lib/phone-carry-over";
 
 /**
@@ -380,6 +382,72 @@ export async function carryOverArchivedPhones(companyId: string, apply: boolean)
   }, { timeout: 60_000 });
   revalidatePath("/admin/policy-periods");
   return { success: true as const, applied, counts, rows: [] as CarryRow[], total: rows.length };
+}
+
+/**
+ * نقل الأدوية المزمنة من الأسماء المؤرشفة إلى نفس الأشخاص النشطين، مع آخر صرف لكل دواء (ليبقى قفل الموعد التالي).
+ * لا يُلمس ما عند الشخص من أدوية، ولا يُنقل تفعيل يدوي سابق (يبقى القفل محافظًا).
+ */
+export async function carryOverArchivedChronic(companyId: string, apply: boolean) {
+  const session = await requireProgrammer();
+  if (!session) return { success: false as const, error: "غير مصرح" };
+
+  const archivedRaw = await prisma.beneficiary.findMany({
+    where: { company_id: companyId, deleted_at: { not: null }, chronic_drugs: { some: { active: true } } },
+    select: {
+      id: true, name: true, card_number: true, birth_date: true, birth_year_only: true,
+      chronic_drugs: { where: { active: true }, orderBy: [{ sort_order: "asc" }, { created_at: "asc" }], select: { drug_id: true, notes: true, sort_order: true, imported_last_dispensed_at: true, imported_last_facility: true, drug: { select: { name: true } } } },
+    },
+  });
+  const archivedIds = archivedRaw.map((person) => person.id);
+  const lastItems = archivedIds.length === 0 ? [] : await prisma.pharmacyDispenseItem.findMany({
+    where: { drug_id: { not: null }, dispense: { beneficiary_id: { in: archivedIds }, medicine_category: "CHRONIC", ...ACTIVE_DISPENSE } },
+    orderBy: { dispense: { created_at: "desc" } },
+    select: { drug_id: true, dispense: { select: { beneficiary_id: true, created_at: true, facility: { select: { name: true } } } } },
+  });
+  const lastBy = new Map<string, { at: Date; facility: string }>();
+  for (const item of lastItems) {
+    const key = `${item.dispense.beneficiary_id}|${item.drug_id}`;
+    if (!lastBy.has(key)) lastBy.set(key, { at: item.dispense.created_at, facility: item.dispense.facility.name });
+  }
+  const archived = archivedRaw.map((person) => ({
+    id: person.id, name: person.name, card_number: person.card_number, birth_date: person.birth_date, birth_year_only: person.birth_year_only,
+    drugs: person.chronic_drugs.map((link): ChronicDrugLink => {
+      const dispensed = lastBy.get(`${person.id}|${link.drug_id}`);
+      const useDispensed = dispensed && (!link.imported_last_dispensed_at || dispensed.at > link.imported_last_dispensed_at);
+      return {
+        drug_id: link.drug_id, drug_name: link.drug.name, notes: link.notes, sort_order: link.sort_order,
+        last_at: useDispensed ? dispensed.at : link.imported_last_dispensed_at,
+        last_facility: useDispensed ? dispensed.facility : link.imported_last_facility,
+      };
+    }),
+  }));
+  const activeRaw = await prisma.beneficiary.findMany({
+    where: { company_id: companyId, deleted_at: null },
+    select: { id: true, name: true, card_number: true, birth_date: true, birth_year_only: true, chronic_drugs: { select: { drug_id: true } } },
+  });
+  const rows = planChronicCarryOver(activeRaw.map((person) => ({ ...person, drug_ids: person.chronic_drugs.map((link) => link.drug_id) })), archived);
+  const counts = {} as Record<ChronicCarryStatus, number>;
+  for (const row of rows) counts[row.status] = (counts[row.status] ?? 0) + 1;
+  const ready = rows.filter((row) => row.status === "ready");
+  const readyDrugs = ready.reduce((sum, row) => sum + row.drugs.length, 0);
+
+  if (!apply) return { success: true as const, applied: 0, drugs: readyDrugs, counts, rows: rows.slice(0, 300) as ChronicCarryRow[], total: rows.length };
+
+  let applied = 0;
+  let drugs = 0;
+  await prisma.$transaction(async (tx) => {
+    for (const row of ready) {
+      const created = await tx.beneficiaryChronicDrug.createMany({
+        data: row.drugs.map((drug) => ({ beneficiary_id: row.id, drug_id: drug.drug_id, notes: drug.notes, sort_order: drug.sort_order, imported_last_dispensed_at: drug.last_at, imported_last_facility: drug.last_facility })),
+        skipDuplicates: true,
+      });
+      if (created.count > 0) { applied += 1; drugs += created.count; }
+    }
+    await recordAudit(session, "CARRY_OVER_ARCHIVED_CHRONIC", { company_id: companyId, people: applied, drugs, skipped: rows.length - ready.length }, { companyId, tx });
+  }, { timeout: 60_000 });
+  revalidatePath("/admin/policy-periods");
+  return { success: true as const, applied, drugs, counts, rows: [] as ChronicCarryRow[], total: rows.length };
 }
 
 /**

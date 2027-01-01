@@ -33,7 +33,8 @@ export const personKey = (name: string) => normalizePersonName(getArabicNormaliz
 /** بطاقة صاحب الأسرة تنتهي برقم؛ لاحقة حرفية (W/M/F…) تعني تابعًا. */
 export const isFamilyHeadCard = (card: string) => /\d$/.test(card.trim());
 
-function birthsConflict(a: ActivePerson, b: ArchivedPerson) {
+type Birth = { birth_date: Date | null; birth_year_only: boolean };
+export function birthsConflict(a: Birth, b: Birth) {
   if (!a.birth_date || !b.birth_date) return false;
   if (a.birth_year_only || b.birth_year_only) return a.birth_date.getUTCFullYear() !== b.birth_date.getUTCFullYear();
   return a.birth_date.getTime() !== b.birth_date.getTime();
