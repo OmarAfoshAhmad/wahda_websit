@@ -23,7 +23,7 @@ type AttachmentKind = "INSURANCE_CARD" | "PRESCRIPTION";
 const CATEGORY_LABELS: Record<CategoryValue, string> = { ROUTINE: "أدوية روتينية", CHRONIC: "أدوية مزمنة", CHEMICAL: "أدوية كيميائية" };
 const ATTACHMENT_LABELS: Record<AttachmentKind, string> = { INSURANCE_CARD: "صورة البطاقة التأمينية", PRESCRIPTION: "صورة الوصفة" };
 
-type SearchItem = { id: string; card_number: string; name: string; phone_number: string | null; status: string };
+type SearchItem = { id: string; card_number: string; name: string; phone_number?: string | null; status: string };
 
 type Usage = {
   category: CategoryValue;
@@ -219,7 +219,7 @@ export function PharmacyDeductionWorkspace({
             ) : results.length > 0 ? results.map((item) => (
               <button key={item.id} type="button" onClick={() => selectBeneficiary(item)} className="flex w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-right last:border-0 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800">
                 <span><strong className="block text-sm">{item.name}</strong><span className="text-sm text-slate-500" dir="ltr">{item.card_number}</span></span>
-                <span className="text-sm text-slate-500" dir="ltr">{item.phone_number || "دون هاتف"}</span>
+                {item.phone_number !== undefined && <span className="text-sm text-slate-500" dir="ltr">{item.phone_number || "دون هاتف"}</span>}
               </button>
             )) : hasSearched && !searchError ? (
               <p className="px-3 py-3 text-sm font-bold text-slate-500">لا توجد أسماء مطابقة داخل شركة {company.name}.</p>
@@ -239,7 +239,7 @@ export function PharmacyDeductionWorkspace({
               <span className={`rounded-full px-2 py-0.5 text-xs font-black ${beneficiary.status === "ACTIVE" ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"}`}>{beneficiary.status === "ACTIVE" ? "نشط" : "غير نشط"}</span>
             </div>
             <span className="text-sm text-slate-600 dark:text-slate-300">البطاقة: <strong dir="ltr">{beneficiary.card_number}</strong></span>
-            <span className="flex items-center gap-1 text-sm text-slate-600 dark:text-slate-300"><Phone className="h-3.5 w-3.5" aria-hidden /> <span dir="ltr">{beneficiary.phone_number || "غير مسجل"}</span></span>
+            {beneficiary.phone_number !== undefined && <span className="flex items-center gap-1 text-sm text-slate-600 dark:text-slate-300"><Phone className="h-3.5 w-3.5" aria-hidden /> <span dir="ltr">{beneficiary.phone_number || "غير مسجل"}</span></span>}
             <span className="text-sm text-slate-600 dark:text-slate-300">المرفق المنفذ: <strong>{currentFacility.name}</strong></span>
           </Card>
 

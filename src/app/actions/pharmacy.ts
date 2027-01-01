@@ -79,7 +79,9 @@ export async function searchPharmacyBeneficiaries(companyId: string, query: stri
   const normalizedQuery = query.trim();
   if (normalizedQuery.length < 2) return { error: "أدخل حرفين على الأقل للبحث", items: [] };
 
-  const rankedIds = await rankBeneficiaryIds({ query: normalizedQuery, companyId, includePhone: true, limit: 10 });
+  // الهاتف لموظفي الإدارة فقط: حساب المرفق لا يرى الهواتف ولا يبحث بها.
+  const staff = canAccessAdmin(access.session);
+  const rankedIds = await rankBeneficiaryIds({ query: normalizedQuery, companyId, includePhone: staff, limit: 10 });
   const unordered = await prisma.beneficiary.findMany({
     where: { id: { in: rankedIds } },
     select: {
@@ -92,7 +94,7 @@ export async function searchPharmacyBeneficiaries(companyId: string, query: stri
     },
   });
 
-  return { items: orderByIds(unordered, rankedIds) };
+  return { items: orderByIds(unordered, rankedIds).map(({ phone_number, ...rest }) => (staff ? { ...rest, phone_number } : rest)) };
 }
 
 export async function getPharmacyBeneficiaryWorkspace(companyId: string, beneficiaryId: string) {
@@ -174,6 +176,7 @@ export async function getPharmacyBeneficiaryWorkspace(companyId: string, benefic
     canUnlockChronic: staff && hasPermission(session, "manage_pharmacy_chronic"),
     beneficiary: {
       ...beneficiary,
+      phone_number: staff ? beneficiary.phone_number : undefined,
       birth_date: beneficiary.birth_date?.toISOString() ?? null,
       pharmacy_dispenses: beneficiary.pharmacy_dispenses.map((dispense) => {
         // سجل الصرف بجانب نافذة الصرف: البنود و«تم الصرف» فقط، بلا أسعار ولا إجماليات؛ الإدارة ترى المبالغ.
