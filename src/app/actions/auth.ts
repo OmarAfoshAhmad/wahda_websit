@@ -31,7 +31,13 @@ export async function authenticate(prevState: unknown, formData: FormData) {
   let redirectTo = "/dashboard";
 
   // فحص Rate Limiting قبل أي استعلام للقاعدة
-  const rateLimitError = await checkRateLimit(`login:${username}`);
+  // ثلاثة سقوف: (IP + اسم المستخدم) الأدق، ثم اسم المستخدم وحده كسقف احتياطي أعلى، ثم IP وحده عبر كل الأسماء.
+  const clientIp = (await getClientIp()) ?? "unknown";
+  const userKey = `${clientIp}:${username.toLowerCase()}`;
+  const rateLimitError =
+    (await checkRateLimit(userKey, "login")) ??
+    (await checkRateLimit(username.toLowerCase(), "loginUser")) ??
+    (await checkRateLimit(clientIp, "loginIp"));
   if (rateLimitError) {
     return { error: rateLimitError };
   }
@@ -70,7 +76,8 @@ export async function authenticate(prevState: unknown, formData: FormData) {
     }
 
     // تسجيل دخول ناجح — إعادة تعيين العداد
-    await resetRateLimit(`login:${username}`);
+    await resetRateLimit(userKey, "login");
+    await resetRateLimit(username.toLowerCase(), "loginUser");
 
     // تسجيل الحدث في سجل المراجعة
     stage = "audit-login";

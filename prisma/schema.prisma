@@ -946,3 +946,12 @@ model BeneficiaryPushSubscription {
 
   @@index([account_id])
 }
+
+/// عدّادات تحديد المحاولات (الدخول وغيره) تبقى بعد إعادة التشغيل وتُشارَك بين النسخ.
+model RateLimitBucket {
+  key      String   @id
+  count    Int
+  reset_at DateTime
+
+  @@index([reset_at])
+}
