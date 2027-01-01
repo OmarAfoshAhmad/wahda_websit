@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { X, Search, Loader2, CheckCircle2, AlertCircle, Building2, CreditCard, CalendarDays } from "lucide-react";
-import { Button, Input , DateInput, ConfirmationModal} from "@/components/ui";
+import { X, Search, Loader2, CheckCircle2, AlertCircle, CreditCard, CalendarDays } from "lucide-react";
+import { Button, Input, ConfirmationModal } from "@/components/ui";
 import { formatCurrency } from "@/lib/money";
 import { searchCompanyBeneficiaries, getEquestrianBeneficiaryDetail } from "@/app/actions/equestrian";
 import { deductBalance } from "@/app/actions/deduction";
@@ -24,7 +24,6 @@ interface Props {
   canChooseFacility: boolean;
   copayPercentage: number;
   annualCeiling: number | null;
-  equestrianSettings: any;
 }
 
 export function EquestrianAddTransactionModal({
@@ -37,7 +36,6 @@ export function EquestrianAddTransactionModal({
   canChooseFacility,
   copayPercentage,
   annualCeiling,
-  equestrianSettings,
 }: Props) {
   const toast = useToast();
   const router = useRouter();
@@ -236,13 +234,12 @@ export function EquestrianAddTransactionModal({
   // Financial calculations
   const amountNum = parseFloat(amount) || 0;
   const hasAmount = amountNum > 0;
-  let categoryCoverage = 100 - copayPercentage; // default coverage
+  const categoryCoverage = 100 - copayPercentage; // default coverage
 
 
   const effectiveCopayPercentage = 100 - categoryCoverage;
   const copayFactor = effectiveCopayPercentage / 100;
   const originalCompanyShare = amountNum * (1 - copayFactor);
-  const originalPatientShare = amountNum * copayFactor;
 
   const remainingCeiling = annualCeiling !== null ? Math.max(0, annualCeiling - yearlyConsumed) : null;
   const remaining = remainingCeiling !== null ? remainingCeiling : Infinity;

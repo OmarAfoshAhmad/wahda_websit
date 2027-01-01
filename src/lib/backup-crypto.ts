@@ -48,7 +48,7 @@ export function decryptBackup(encryptedBuffer: Buffer): string {
   const passwordsToTry = [];
   try {
     passwordsToTry.push(getEncryptionPassword());
-  } catch (e) {
+  } catch {
     // Ignore if not set, we'll try JWT_SECRET
   }
 

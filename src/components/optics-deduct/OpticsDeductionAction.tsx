@@ -16,9 +16,7 @@ export function OpticsDeductionAction() {
     deducting,
     handleDeduct,
     yearlyConsumed,
-    annualCeiling,
     copayPercentage,
-    remainingCeiling,
     companyName,
     error,
     success,
@@ -36,12 +34,11 @@ export function OpticsDeductionAction() {
   // حساب فوري للحصص
   const serviceAliases = beneficiary?.company?.service_aliases ? (beneficiary.company.service_aliases as any) : null;
   const opticsLabel = serviceAliases?.OPTICS || "خدمات البصريات";
-  let categoryCoverage = 100 - copayPercentage; // default coverage
+  const categoryCoverage = 100 - copayPercentage; // default coverage
 
   const effectiveCopayPercentage = 100 - categoryCoverage;
   const copayFactor = effectiveCopayPercentage / 100;
   const originalCompanyShare = amountNum * (1 - copayFactor);
-  const originalPatientShare = amountNum * copayFactor;
 
   const actualAnnualCeiling = beneficiary.total_balance;
 

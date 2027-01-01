@@ -6,7 +6,6 @@ import { facilityTransactionWhere } from "@/lib/facility-group";
 import { transactionCompanyScope } from "@/lib/transaction-cancel";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { logger } from "@/lib/logger";
-import { roundCurrency } from "@/lib/money";
 import { calculateBeneficiaryBalance, assertBeneficiaryBalanceInvariant } from "@/lib/tx-balance-guard";
 
 import { requireActiveFacilitySession, hasPermission } from "@/lib/session-guard";
@@ -94,7 +93,6 @@ export async function deleteCancellationTransaction(cancellationId: string) {
       }
 
       const currentBalance = Number(locked[0].remaining_balance);
-      const lockedStatus = locked[0].status;
 
       // 2. Mark original transaction as valid (not cancelled)
       await tx.transaction.update({

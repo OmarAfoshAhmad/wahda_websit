@@ -138,7 +138,6 @@ export function EquestrianDeductProvider({
   const [recentHydrated, setRecentHydrated] = useState(false);
 
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
-  const amountRef = useRef<HTMLInputElement | null>(null);
 
   const RECENT_KEY = `wahda_recent_equestrian_${companyId}`;
 

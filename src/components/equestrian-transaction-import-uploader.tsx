@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Upload, FileSpreadsheet, AlertCircle, Loader2, CheckCircle2, ChevronLeft, Info, Trash2, Check, X, ShieldAlert } from "lucide-react";
+import { Upload, FileSpreadsheet, AlertCircle, Loader2, CheckCircle2, Trash2, Check, X, ShieldAlert } from "lucide-react";
 import { Button, Card, Badge } from "@/components/ui";
 import { importEquestrianTransactionsAction, type SkippedRowDetail, type SummaryGroup } from "@/app/actions/import-equestrian-transactions";
 import Link from "next/link";

@@ -82,7 +82,6 @@ export function BulkTransactionActionButton({
   }, [hasCorrectedSelected, info]);
 
   const firstSelected = selectedMeta[0];
-  const totalAmount = selectedMeta.reduce((sum, tx) => sum + tx.amount, 0);
   const totalDeductionAmount = selectedMeta.reduce((sum, tx) => sum + Math.abs(tx.amount), 0);
   const primaryTitle = mode === "rededuct" ? "تأكيد إعادة الخصم" : "تأكيد إلغاء الخصم";
   const primaryDescription =

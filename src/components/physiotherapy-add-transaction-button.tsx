@@ -17,7 +17,6 @@ interface Props {
   canChooseFacility: boolean;
   copayPercentage: number;
   annualCeiling: number | null;
-  physiotherapySettings: any;
 }
 
 export function PhysiotherapyAddTransactionButton({
@@ -28,7 +27,6 @@ export function PhysiotherapyAddTransactionButton({
   canChooseFacility,
   copayPercentage,
   annualCeiling,
-  physiotherapySettings,
 }: Props) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -53,7 +51,6 @@ export function PhysiotherapyAddTransactionButton({
         canChooseFacility={canChooseFacility}
         copayPercentage={copayPercentage}
         annualCeiling={annualCeiling}
-        physiotherapySettings={physiotherapySettings}
       />
     </>
   );

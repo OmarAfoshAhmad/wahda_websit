@@ -239,7 +239,7 @@ export function CompanyForm({ company }: Props) {
                       onChange={(e) => setDentalAlias(e.target.value)}
                       placeholder="مثال: تركيبات"
                     />
-                    <p className="mt-1 text-[9px] text-slate-400">إذا تُرك فارغاً، سيظهر "خدمات الأسنان"</p>
+                    <p className="mt-1 text-[9px] text-slate-400">إذا تُرك فارغاً، سيظهر &quot;خدمات الأسنان&quot;</p>
                   </div>
                   <div>
                     <label className="mb-1 block text-[10px] font-bold text-slate-500">اسم مخصص للبصريات (OPTICS)</label>
@@ -248,7 +248,7 @@ export function CompanyForm({ company }: Props) {
                       onChange={(e) => setOpticsAlias(e.target.value)}
                       placeholder="مثال: نظارات طبية"
                     />
-                    <p className="mt-1 text-[9px] text-slate-400">إذا تُرك فارغاً، سيظهر "خدمات البصريات"</p>
+                    <p className="mt-1 text-[9px] text-slate-400">إذا تُرك فارغاً، سيظهر &quot;خدمات البصريات&quot;</p>
                   </div>
                 </div>
               </div>

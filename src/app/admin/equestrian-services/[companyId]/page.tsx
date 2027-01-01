@@ -13,7 +13,6 @@ import { ArrowRight, Building2, Users, ShieldCheck, History, Printer, Search, Ch
 import { EquestrianDeductForm } from "@/components/equestrian-deduct-form";
 import { EquestrianAddTransactionButton } from "@/components/equestrian-add-transaction-button";
 import { formatDateTripoli } from "@/lib/datetime";
-import { TransactionCancelButton } from "@/components/transaction-cancel-button";
 import { TransactionEditModal } from "@/components/transaction-edit-modal";
 import { BeneficiaryCreateModal } from "@/components/beneficiary-create-modal";
 import { BeneficiaryEditModal } from "@/components/beneficiary-edit-modal";
@@ -153,10 +152,8 @@ export default async function EquestrianCompanyPage({
 
   const isReadOnlyEmployee = session.is_employee;
   const canCancel = !isReadOnlyEmployee && hasPermission(session, "cancel_transactions");
-  const canCorrect = !isReadOnlyEmployee && hasPermission(session, "correct_transactions");
   const canEditTransaction = !isReadOnlyEmployee && hasPermission(session, "edit_transaction");
   const canDelete = !isReadOnlyEmployee && hasPermission(session, "delete_transaction");
-  const canSingleAction = session.is_admin || canCancel || canCorrect;
 
   const canEditBen = hasPermission(session, "edit_beneficiary");
   const canDeleteBen = hasPermission(session, "delete_beneficiary");
@@ -812,7 +809,6 @@ export default async function EquestrianCompanyPage({
                       canChooseFacility={!isFacility}
                       copayPercentage={copay}
                       annualCeiling={ceiling}
-                      equestrianSettings={null}
                     />
                   )}
                 </div>

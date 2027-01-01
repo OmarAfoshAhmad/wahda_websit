@@ -30,11 +30,11 @@ export async function getTransactionImportQueue() {
 /**
  * يعيد دائماً false لإخبار النظام باستخدام المعالجة المباشرة (Fallback)
  */
-export async function enqueueImportJob(jobId: string, username: string): Promise<boolean> {
+export async function enqueueImportJob(_jobId: string, _username: string): Promise<boolean> {
   return false; 
 }
 
-export async function enqueueTransactionImportJob(jobId: string, username: string): Promise<boolean> {
+export async function enqueueTransactionImportJob(_jobId: string, _username: string): Promise<boolean> {
   return false;
 }
 

@@ -3,30 +3,13 @@ import { getSessionWithFreshPermissions } from "@/lib/session-guard";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { Shell } from "@/components/shell";
-import { Card, Badge } from "@/components/ui";
+import { Card } from "@/components/ui";
 import { formatDateTripoli, formatTimeTripoli } from "@/lib/datetime";
 import Link from "next/link";
-import {
-  Stethoscope, Building2, Search, Download, ChevronRight, ChevronLeft,
-  TrendingDown, Users, ShieldCheck, Calendar, FileSpreadsheet
-} from "lucide-react";
+import { Stethoscope, Building2, Search, ChevronRight, ChevronLeft, FileSpreadsheet } from "lucide-react";
 import { EquestrianExportButton } from "@/components/equestrian-export-button";
 
 const PAGE_SIZE = 30;
-
-type EquestrianTx = {
-  id: string;
-  amount: Prisma.Decimal;
-  actual_company_share: Prisma.Decimal | null;
-  actual_patient_share: Prisma.Decimal | null;
-  remaining_ceiling_after: Prisma.Decimal | null;
-  created_at: Date;
-  is_cancelled: boolean;
-  type: string;
-  beneficiary: { id: string; name: string; card_number: string } | null;
-  facility: { id: string; name: string } | null;
-  company: { id: string; name: string; code: string } | null;
-};
 
 export default async function EquestrianTransactionsPage({
   searchParams,

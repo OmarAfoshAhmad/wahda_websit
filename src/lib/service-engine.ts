@@ -1,4 +1,4 @@
-import { ServicePolicy, Transaction, Prisma } from "@prisma/client";
+import { ServicePolicy } from "@prisma/client";
 
 /**
  * Represents the input required to calculate a service transaction's financial breakdown.
@@ -48,7 +48,7 @@ export function calculateServiceTransaction(input: ServiceCalculationInput): Ser
   const ceilingAmount = policy.ceiling_amount ? Number(policy.ceiling_amount) : null;
 
   // 3. Calculate Initial Shares (Based on Coverage ONLY)
-  let calculatedCompanyShare = grossAmount * coveragePercent;
+  const calculatedCompanyShare = grossAmount * coveragePercent;
 
   // 4. Apply Financial Ceiling Rule
   let actualCompanyShare = calculatedCompanyShare;

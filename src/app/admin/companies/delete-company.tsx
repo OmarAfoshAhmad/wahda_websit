@@ -29,7 +29,7 @@ export function DeleteCompany({ companyId, companyName, activeBeneficiariesCount
         setShowConfirm(false);
         setLoading(false);
       }
-    } catch (err) {
+    } catch {
       setError("حدث خطأ في الاتصال");
       setLoading(false);
     }

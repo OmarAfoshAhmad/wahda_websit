@@ -4,16 +4,7 @@ import React, { useState, useRef } from "react";
 import { Upload, FileSpreadsheet, Send, Trash2, Download, CheckCircle2, AlertCircle, History, Trash, CheckSquare, Square, Info, XCircle, Search } from "lucide-react";
 import * as XLSX from "xlsx";
 import { Button, Card, Badge, Input } from "./ui";
-import { 
-  importCardNumberingAction, 
-  migrateCardNumberingAction, 
-  deleteCardNumberingArchiveItemsAction, 
-  restoreCardNumberingArchiveItemsAction,
-  permanentlyDeleteCardNumberingArchiveItemsAction,
-  rollbackMigrationAction,
-  getMigrationLogs,
-  clearCardNumberingArchiveAction 
-} from "@/app/actions/card-numbering";
+import { importCardNumberingAction, migrateCardNumberingAction, deleteCardNumberingArchiveItemsAction, restoreCardNumberingArchiveItemsAction, permanentlyDeleteCardNumberingArchiveItemsAction } from "@/app/actions/card-numbering";
 import { useToast } from "./toast";
 import { cn } from "./ui";
 import { cleanImportText, findCardNumberingHeaderRowIndex, lookupRelTerm, parseCellDate } from "@/lib/card-import-utils";
@@ -65,12 +56,11 @@ export function CardNumberingClient({
   canMigrate?: boolean
 }) {
   const toast = useToast();
-  const [items, setItems] = useState(initialItems);
+  const items = initialItems;
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isImporting, setIsImporting] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
   const [isMigrating, setIsMigrating] = useState(false);
-  const [isClearing, setIsClearing] = useState(false);
   const [importReport, setImportReport] = useState<any>(null);
   const [migrationReport, setMigrationReport] = useState<any>(null);
   const [showMigrationModal, setShowMigrationModal] = useState(false);
@@ -319,7 +309,7 @@ export function CardNumberingClient({
         setShowSettingsModal(true);
         setIsParsing(false);
         toast.success(`تم العثور على ${filteredData.length} سجل.`);
-      } catch (err) {
+      } catch {
         toast.error("حدث خطأ أثناء تحليل بيانات الملف.");
       } finally {
         setIsParsing(false);
@@ -349,7 +339,7 @@ export function CardNumberingClient({
       } else {
         toast.error(res.error || "فشل الاستيراد");
       }
-    } catch (err) {
+    } catch {
       toast.error("حدث خطأ أثناء الاستيراد");
     } finally {
       setIsImporting(false);
@@ -431,10 +421,6 @@ export function CardNumberingClient({
         }
       }
     });
-  };
-
-  const executeMigrate = async (toMigrate: string[]) => {
-    // This part is now handled inside onConfirm
   };
 
   const handleDownloadTemplate = () => {
@@ -709,22 +695,6 @@ export function CardNumberingClient({
     });
   };
 
-  const handleClear = async () => {
-    setConfirmModal({
-      open: true,
-      title: "مسح الأرشيف",
-      message: "هل أنت متأكد من مسح الأرشيف بالكامل؟ لا يمكن التراجع عن هذه العملية.",
-      variant: "danger",
-      onConfirm: async () => {
-        setConfirmModal(prev => ({ ...prev, open: false }));
-        setIsClearing(true);
-        const res = await clearCardNumberingArchiveAction();
-        if (res.success) window.location.reload();
-        setIsClearing(false);
-      }
-    });
-  };
-  
   const handleSearch = () => {
     setActiveSearchTerm(searchInput);
     setCurrentPage(1);

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
-import { Users, Loader2 } from "lucide-react";
+import React from "react";
+import { Users } from "lucide-react";
 import { Button } from "@/components/ui";
 
 interface Props {
@@ -10,8 +10,6 @@ interface Props {
 }
 
 export function DentalBeneficiariesExportButton({ companyId, searchQuery }: Props) {
-  const [isPending, startTransition] = useTransition();
-
   const handleExport = () => {
     const params = new URLSearchParams();
     if (companyId) params.set("company", companyId);
@@ -24,14 +22,9 @@ export function DentalBeneficiariesExportButton({ companyId, searchQuery }: Prop
     <Button
       variant="outline"
       onClick={handleExport}
-      disabled={isPending}
       className="gap-2 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-900/20"
     >
-      {isPending ? (
-        <Loader2 className="h-4 w-4 animate-spin" />
-      ) : (
-        <Users className="h-4 w-4" />
-      )}
+      <Users className="h-4 w-4" />
       تصدير المستفيدين
     </Button>
   );

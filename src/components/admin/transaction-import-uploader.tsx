@@ -4,11 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Upload, FileSpreadsheet, AlertCircle, CheckCircle2, Loader2, Download, RotateCcw, RefreshCw } from "lucide-react";
 import { Button, Card } from "../ui";
 
-import { 
-  type TransactionImportSummary, 
-  type TransactionImportJobSnapshot,
-  type TransactionImportPurgePreview 
-} from "@/lib/transaction-import-jobs";
+import { type TransactionImportJobSnapshot, type TransactionImportPurgePreview } from "@/lib/transaction-import-jobs";
 
 const ACTIVE_TX_IMPORT_JOB_KEY = "active_tx_import_job_id";
 

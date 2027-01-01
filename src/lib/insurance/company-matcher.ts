@@ -40,7 +40,7 @@ export function matchCompanyByCardNumber(
       if (regex.test(upper)) {
         return { id: company.id, name: company.name, code: company.code };
       }
-    } catch (e) {
+    } catch {
       continue;
     }
   }

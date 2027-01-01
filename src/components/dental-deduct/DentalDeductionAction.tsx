@@ -18,7 +18,6 @@ export function DentalDeductionAction() {
     deducting,
     handleDeduct,
     yearlyConsumed,
-    remainingCeiling,
     companyName,
     error,
     copayPercentage,
@@ -55,7 +54,6 @@ export function DentalDeductionAction() {
   const effectiveCopayPercentage = 100 - categoryCoverage;
   const copayFactor = effectiveCopayPercentage / 100;
   const originalCompanyShare = amountNum * (1 - copayFactor);
-  const originalPatientShare = amountNum * copayFactor;
 
   const actualAnnualCeiling = beneficiary.total_balance;
 

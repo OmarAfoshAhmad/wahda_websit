@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { X, Search, Loader2, CheckCircle2, AlertCircle, Building2, CreditCard, CalendarDays } from "lucide-react";
-import { Button, Input , DateInput, ConfirmationModal} from "@/components/ui";
+import { X, Search, Loader2, CheckCircle2, AlertCircle, CreditCard, CalendarDays } from "lucide-react";
+import { Button, Input, ConfirmationModal } from "@/components/ui";
 import { formatCurrency } from "@/lib/money";
 import { searchCompanyBeneficiaries, getDentalBeneficiaryDetail } from "@/app/actions/dental";
 import { deductBalance } from "@/app/actions/deduction";
@@ -238,11 +238,6 @@ export function DentalAddTransactionModal({
   const hasAmount = amountNum > 0;
 
   const settings = dentalSettings || null;
-  const hasCustomPolicies = !!(
-    settings?.ortho?.enabled ||
-    settings?.implant?.enabled ||
-    settings?.prosthetics?.enabled
-  );
 
   let categoryCoverage = 100 - copayPercentage; // default coverage
   if (subCategory === "DENTAL_ORTHO" && settings?.ortho?.enabled) {
@@ -256,7 +251,6 @@ export function DentalAddTransactionModal({
   const effectiveCopayPercentage = 100 - categoryCoverage;
   const copayFactor = effectiveCopayPercentage / 100;
   const originalCompanyShare = amountNum * (1 - copayFactor);
-  const originalPatientShare = amountNum * copayFactor;
 
   const remainingCeiling = annualCeiling !== null ? Math.max(0, annualCeiling - yearlyConsumed) : null;
   const remaining = remainingCeiling !== null ? remainingCeiling : Infinity;

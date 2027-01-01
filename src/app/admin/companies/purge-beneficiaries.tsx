@@ -33,7 +33,7 @@ export function PurgeBeneficiaries({ companyId, companyName, activeBeneficiaries
           setSuccessCount(null);
         }, 2000);
       }
-    } catch (err) {
+    } catch {
       setError("حدث خطأ في الاتصال");
       setLoading(false);
     }

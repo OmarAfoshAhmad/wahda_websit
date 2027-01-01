@@ -30,7 +30,7 @@ export async function createCompany(data: {
   if (data.card_pattern) {
     try {
       new RegExp(data.card_pattern);
-    } catch (e) {
+    } catch {
       return { error: "صيغة المطابقة (Regex) غير صحيحة" };
     }
   }
@@ -52,7 +52,6 @@ export async function createCompany(data: {
         medicine_ceiling: data.medicine_ceiling !== undefined ? data.medicine_ceiling : null,
         medicine_coverage: data.medicine_coverage !== undefined ? data.medicine_coverage : 80,
         dental_settings: data.dental_settings,
-        // @ts-ignore: field is generated but typescript might be stale
         service_aliases: data.service_aliases,
         service_policies: {
           create: [
@@ -101,7 +100,7 @@ export async function updateCompany(id: string, data: {
   if (data.card_pattern) {
     try {
       new RegExp(data.card_pattern);
-    } catch (e) {
+    } catch {
       return { error: "صيغة المطابقة (Regex) غير صحيحة" };
     }
   }
@@ -133,7 +132,6 @@ export async function updateCompany(id: string, data: {
         medicine_ceiling: data.medicine_ceiling,
         medicine_coverage: data.medicine_coverage,
         dental_settings: data.dental_settings,
-        // @ts-ignore: field is generated but typescript might be stale
         service_aliases: data.service_aliases,
         ...(normalizedCode ? { code: normalizedCode } : {}),
       },

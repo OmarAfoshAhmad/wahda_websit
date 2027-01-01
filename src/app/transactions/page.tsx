@@ -676,7 +676,6 @@ export default async function TransactionsPage({
         </Card>
 
         {/* ══ عرض الكارد — جوال فقط ══ */}
-        {/* eslint-disable-next-line @typescript-eslint/no-misused-promises */}
         <form action={bulkTransactionSelectionAction as unknown as (formData: FormData) => void} className="flex flex-col gap-3 sm:hidden">
           {(session.is_admin || canCancel || canDelete) && transactionRows.length > 0 && (
             <Card className="p-3">
@@ -807,7 +806,6 @@ export default async function TransactionsPage({
         </form>
 
         {/* ══ عرض الجدول — شاشة كبيرة فقط ══ */}
-        {/* eslint-disable-next-line @typescript-eslint/no-misused-promises */}
         <form action={bulkTransactionSelectionAction as unknown as (formData: FormData) => void} className="hidden sm:block">
           <Card className="overflow-hidden pb-0">
             {(session.is_admin || canCancel || canDelete) && (

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 
 /**
  * تم إلغاء هذا الرابط لأن النظام الجديد يعتمد على OTP المرسل للهاتف.

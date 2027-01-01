@@ -1,13 +1,11 @@
 "use client";
 
 import React, { useActionState, useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import { changePassword, checkMustChangePasswordStatus } from "@/app/actions/auth";
 import { Button, Input, Card } from "@/components/ui";
 import { KeyRound, Loader2, ShieldCheck, Eye, EyeOff } from "lucide-react";
 
 export default function ChangePasswordPage() {
-  const router = useRouter();
   const [state, action, isPending] = useActionState(changePassword, undefined);
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);

@@ -11,7 +11,7 @@ export function getServiceAlias(company: { service_aliases?: any } | null | unde
     if (aliases && aliases[serviceType]) {
       return aliases[serviceType];
     }
-  } catch (e) {
+  } catch {
     // ignore parse errors
   }
   

@@ -17,7 +17,6 @@ interface Props {
   canChooseFacility: boolean;
   copayPercentage: number;
   annualCeiling: number | null;
-  equestrianSettings: any;
 }
 
 export function EquestrianAddTransactionButton({
@@ -28,7 +27,6 @@ export function EquestrianAddTransactionButton({
   canChooseFacility,
   copayPercentage,
   annualCeiling,
-  equestrianSettings,
 }: Props) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -53,7 +51,6 @@ export function EquestrianAddTransactionButton({
         canChooseFacility={canChooseFacility}
         copayPercentage={copayPercentage}
         annualCeiling={annualCeiling}
-        equestrianSettings={equestrianSettings}
       />
     </>
   );

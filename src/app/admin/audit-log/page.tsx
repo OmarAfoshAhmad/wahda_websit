@@ -8,12 +8,11 @@ import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-gua
 import prisma from "@/lib/prisma";
 import { Activity, Download } from "lucide-react";
 // SEC-FIX: تم تعطيل زر حذف سجلات التدقيق — السجلات محمية ولا تقبل الحذف
-// import { AuditLogClearButton } from "../../../components/audit-log-clear-button";
 import { ImportRollbackButton } from "@/components/admin";
 import { TransactionRollbackButton } from "@/components/admin";
 import { BulkBeneficiaryRollbackButton } from "@/components/admin";
 import { MigrationRollbackButton } from "@/components/admin/migration-rollback-button";
-import { formatDateTimeTripoli, getStartOfDayTripoli, getEndOfDayTripoli } from "@/lib/datetime";
+import { formatDateTimeTripoli } from "@/lib/datetime";
 import { auditTargetClause } from "@/lib/audit-targets";
 import { getBaseBalanceAfterTransactions } from "@/lib/ledger-balance";
 

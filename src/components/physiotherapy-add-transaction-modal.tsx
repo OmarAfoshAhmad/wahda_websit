@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { X, Search, Loader2, CheckCircle2, AlertCircle, Building2, CreditCard, CalendarDays } from "lucide-react";
-import { Button, Input , DateInput, ConfirmationModal} from "@/components/ui";
+import { X, Search, Loader2, CheckCircle2, AlertCircle, CreditCard, CalendarDays } from "lucide-react";
+import { Button, Input, ConfirmationModal } from "@/components/ui";
 import { formatCurrency } from "@/lib/money";
 import { searchCompanyBeneficiaries, getPhysiotherapyBeneficiaryDetail } from "@/app/actions/physiotherapy";
 import { deductBalance } from "@/app/actions/deduction";
@@ -24,7 +24,6 @@ interface Props {
   canChooseFacility: boolean;
   copayPercentage: number;
   annualCeiling: number | null;
-  physiotherapySettings: any;
 }
 
 export function PhysiotherapyAddTransactionModal({
@@ -36,7 +35,6 @@ export function PhysiotherapyAddTransactionModal({
   defaultFacilityId,
   canChooseFacility,
   annualCeiling,
-  physiotherapySettings,
 }: Props) {
   const toast = useToast();
   const router = useRouter();

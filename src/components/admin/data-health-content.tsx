@@ -17,7 +17,6 @@ import { TransactionDateFixSection } from "./transaction-date-fix-section";
 import { BASE_BALANCE_SPENT_SUM_SQL } from "@/lib/base-balance-ledger";
 import { StatusAnomaliesCheckButton } from "./status-anomalies-check-button";
 import { OrphanedNotificationsCheckButton } from "./orphaned-notifications-check-button";
-import { FixInvalidSubunitAmountsButton } from "./fix-invalid-subunit-amounts-button";
 import { PharmacySuppliesFixSection, PharmacySupplyAnomalyRow } from "./pharmacy-supplies-fix-section";
 import { DemographicRepairSection, type DemographicRepairRow } from "./demographic-repair-section";
 import { loadLatestImportDemographicEvidence, replaceCardSuffix, shouldTreatAsSoleEmployee, stripCardMemberSuffix } from "@/lib/import-demographic-evidence";
@@ -74,18 +73,6 @@ type DeletedFacilityRow = {
   name: string;
   username: string;
   deleted_at: Date;
-};
-
-type AuthStateRow = {
-  id: string;
-  name: string;
-  username: string;
-  deleted: boolean;
-  must_change_password: boolean;
-  hash_valid_bcrypt: boolean;
-  last_login_at: Date | null;
-  last_reset_at: Date | null;
-  reset_no_login: boolean;
 };
 
 type BalanceDriftRow = {
@@ -190,8 +177,6 @@ export async function DataHealthContent({
   let duplicateMovements: DuplicateMovementRow[] = [];
   let invalidPasswordFacilities: ExperimentalNoPasswordFacilityRow[] = [];
   let deletedFacilities: DeletedFacilityRow[] = [];
-  let mustChangePasswordCount = 0;
-  let authStateRows: AuthStateRow[] = [];
   let balanceDriftRows: BalanceDriftRow[] = [];
   let statusAnomalyRows: StatusAnomalyRow[] = [];
   let orphanedNotificationRows: OrphanedNotificationRow[] = [];
@@ -284,8 +269,8 @@ export async function DataHealthContent({
     duplicateImports = duplicateImportsRes;
     duplicateMovements = duplicateMovementsRes;
 
-    // Group 2: facility info and auth state (3 queries)
-    const [invalidPasswordFacilitiesRes, deletedFacilitiesRes, authStateRowsRes] = await Promise.all([
+    // Group 2: facility info (2 queries)
+    const [invalidPasswordFacilitiesRes, deletedFacilitiesRes] = await Promise.all([
       prisma.$queryRaw<ExperimentalNoPasswordFacilityRow[]>`
         SELECT
           f.id,
@@ -312,52 +297,9 @@ export async function DataHealthContent({
         ORDER BY deleted_at DESC
         LIMIT 200
       `,
-
-      prisma.$queryRaw<AuthStateRow[]>`
-        SELECT
-          f.id,
-          f.name,
-          f.username,
-          (f.deleted_at IS NOT NULL) AS deleted,
-          f.must_change_password,
-          (f.password_hash ~ '^\\$2[aby]\\$.{56}$') AS hash_valid_bcrypt,
-          last_login.last_login_at,
-          last_reset.last_reset_at,
-          (
-            last_reset.last_reset_at IS NOT NULL
-            AND (last_login.last_login_at IS NULL OR last_login.last_login_at < last_reset.last_reset_at)
-          ) AS reset_no_login
-        FROM "Facility" f
-        LEFT JOIN LATERAL (
-          SELECT MAX(created_at) AS last_login_at
-          FROM "AuditLog"
-          WHERE action = 'LOGIN'
-            AND (facility_id = f.id OR "user" = f.username)
-        ) last_login ON true
-        LEFT JOIN LATERAL (
-          SELECT MAX(created_at) AS last_reset_at
-          FROM "AuditLog"
-          WHERE action = 'UPDATE_FACILITY'
-            AND (metadata->>'facility_id') = f.id
-            AND (metadata->>'reset_password')::boolean = true
-        ) last_reset ON true
-        WHERE
-          f.deleted_at IS NOT NULL
-          OR f.password_hash IS NULL
-          OR BTRIM(f.password_hash) = ''
-          OR f.password_hash !~ '^\\$2[aby]\\$.{56}$'
-          OR f.must_change_password = true
-          OR last_login.last_login_at IS NULL
-          OR (
-            last_reset.last_reset_at IS NOT NULL
-            AND (last_login.last_login_at IS NULL OR last_login.last_login_at < last_reset.last_reset_at)
-          )
-        ORDER BY f.created_at DESC
-      `,
     ]);
     invalidPasswordFacilities = invalidPasswordFacilitiesRes;
     deletedFacilities = deletedFacilitiesRes;
-    authStateRows = authStateRowsRes;
 
     // Group 3: balance drift and status anomaly (2 queries)
     const [balanceDriftRowsRes, statusAnomalyRowsRes] = await Promise.all([
@@ -643,14 +585,6 @@ export async function DataHealthContent({
     };
     return acc;
   }, {});
-
-  const authStateSummary = {
-    active_no_hash_problem: authStateRows.filter((row) => !row.deleted && !row.hash_valid_bcrypt).length,
-    deleted: authStateRows.filter((row) => row.deleted).length,
-    must_change_password: authStateRows.filter((row) => !row.deleted && row.must_change_password).length,
-    reset_no_login: authStateRows.filter((row) => !row.deleted && row.reset_no_login).length,
-    never_logged_in: authStateRows.filter((row) => !row.deleted && !row.last_login_at).length,
-  };
 
   const oldReadNotifications = Number(oldReadNotificationSummary[0]?.old_read_count ?? 0);
   const oldLoginAuditLogs = Number(oldLoginAuditSummary[0]?.old_login_count ?? 0);

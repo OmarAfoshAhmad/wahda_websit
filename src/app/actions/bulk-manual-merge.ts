@@ -11,7 +11,7 @@ export async function bulkManualMergeAction(formData: FormData) {
   let payloadsData: Record<string, string | string[]>[] = [];
   try {
     payloadsData = JSON.parse(payloadsJson);
-  } catch (err) {
+  } catch {
     return redirect(`/admin/duplicates?err=بيانات الدفعة غير صالحة`);
   }
 

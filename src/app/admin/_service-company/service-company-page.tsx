@@ -791,7 +791,7 @@ export async function ServiceCompanyPage({
                       canChooseFacility={!isFacility}
                       copayPercentage={copay}
                       annualCeiling={ceiling}
-                      {...{ [cfg.settingsProp]: company[cfg.settingsKey] }}
+                      {...(cfg.settingsProp && cfg.settingsKey ? { [cfg.settingsProp]: company[cfg.settingsKey] } : {})}
                     />
                   )}
                 </div>

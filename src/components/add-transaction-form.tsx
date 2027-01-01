@@ -4,8 +4,8 @@ import { useActionState, useEffect, useRef, useState, useCallback } from "react"
 import { useRouter } from "next/navigation";
 import { addTransactionFromForm } from "@/app/actions/transaction";
 import { getBeneficiaryFamilyImportInsights, searchBeneficiaries } from "@/app/actions/beneficiary";
-import { Button, Card, Input, ConfirmationModal , DateInput} from "@/components/ui";
-import { formatCurrency, roundCurrency } from "@/lib/money";
+import { Button, Card, Input, ConfirmationModal } from "@/components/ui";
+import { formatCurrency } from "@/lib/money";
 import {
   AMOUNT_POLICY_ERROR,
   isAllowedDeductionAmount,
@@ -320,10 +320,6 @@ export function AddTransactionForm({
   const amountValue = Number(amountInput);
   const hasValidAmount = Number.isFinite(amountValue) && amountValue > 0;
   const remainingBefore = selectedBeneficiary ? Number(selectedBeneficiary.remaining_balance) : null;
-  const remainingAfter =
-    remainingBefore !== null && hasValidAmount
-      ? roundCurrency(remainingBefore - amountValue)
-      : null;
   const isBalanceEnded =
     selectedBeneficiary !== null
       && (selectedBeneficiary.status === "FINISHED" || selectedBeneficiary.remaining_balance <= 0);

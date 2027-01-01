@@ -3,7 +3,6 @@
 import React from "react";
 import { Search, Loader2, X } from "lucide-react";
 import { Button, Input, Card } from "@/components/ui";
-import { formatCurrency } from "@/lib/money";
 import { useDentalDeductContext } from "./DentalDeductContext";
 
 export function DentalSearchEngine() {

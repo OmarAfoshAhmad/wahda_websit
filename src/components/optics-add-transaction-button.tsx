@@ -17,7 +17,6 @@ interface Props {
   canChooseFacility: boolean;
   copayPercentage: number;
   annualCeiling: number | null;
-  opticsSettings: any;
 }
 
 export function OpticsAddTransactionButton({
@@ -28,7 +27,6 @@ export function OpticsAddTransactionButton({
   canChooseFacility,
   copayPercentage,
   annualCeiling,
-  opticsSettings,
 }: Props) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -53,7 +51,6 @@ export function OpticsAddTransactionButton({
         canChooseFacility={canChooseFacility}
         copayPercentage={copayPercentage}
         annualCeiling={annualCeiling}
-        opticsSettings={opticsSettings}
       />
     </>
   );

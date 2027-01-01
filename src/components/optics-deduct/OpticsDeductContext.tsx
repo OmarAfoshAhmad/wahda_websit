@@ -118,7 +118,6 @@ export function OpticsDeductProvider({
   const [recentHydrated, setRecentHydrated] = useState(false);
 
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
-  const amountRef = useRef<HTMLInputElement | null>(null);
 
   const RECENT_KEY = `wahda_recent_optics_${companyId}`;
 
@@ -325,7 +324,7 @@ export function OpticsDeductProvider({
         setSuccess("تمت عملية الاقتطاع بنجاح");
         toast.success(`تم تسجيل خصم بقيمة ${amountNum.toLocaleString("ar-LY")} د.ل بنجاح!`);
         
-        let categoryCoverage = 100 - copayPercentage; // default coverage
+        const categoryCoverage = 100 - copayPercentage; // default coverage
 
         const effectiveCopay = 100 - categoryCoverage;
         const copayFactor = effectiveCopay / 100;
