@@ -1,7 +1,7 @@
 "use server";
 
 import prisma from "@/lib/prisma";
-import { getAllowedCompanyIds } from "@/lib/company-scope";
+import { getAllowedCompanyIds, isCompanyClosedToFacility, FACILITY_ENTRIES_CLOSED_MESSAGE } from "@/lib/company-scope";
 import { deductionSchema } from "@/lib/validation";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { revalidatePath } from "next/cache";
@@ -244,6 +244,9 @@ export async function deductBalance(formData: {
       // رفض الخصم إذا كانت الشركة غير فعالة
       if (company && !company.is_active) {
         throw new Error("شركة التأمين التابع لها هذا المستفيد غير مفعلة حالياً");
+      }
+      if (company && await isCompanyClosedToFacility(session, company.id, tx)) {
+        throw new Error(FACILITY_ENTRIES_CLOSED_MESSAGE);
       }
 
       const policyRecord = company

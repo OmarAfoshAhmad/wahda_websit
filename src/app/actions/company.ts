@@ -292,18 +292,18 @@ export async function purgeUnusedBeneficiaries(companyId: string) {
   }
 }
 
-/** إظهار/إخفاء الشركة عن حسابات المرافق في كل الخدمات (يبقى ظاهرًا للمدير والموظف). */
-export async function setCompanyFacilityVisibility(id: string, visible: boolean) {
+/** إغلاق/فتح الخصم الجديد على حسابات المرافق لهذه الشركة؛ التقارير والإدارة لا تتأثر. */
+export async function setCompanyFacilityEntries(id: string, visible: boolean) {
   const session = await requireActiveFacilitySession();
   if (!session?.is_admin && !hasPermission(session!, "manage_companies")) {
     return { error: "غير مصرح لك بهذه العملية" };
   }
   const result = await prisma.insuranceCompany.updateMany({
     where: { id, deleted_at: null },
-    data: { visible_to_facilities: visible },
+    data: { facility_entries_open: visible },
   });
   if (!result.count) return { error: "الشركة غير موجودة" };
-  await recordAudit(session!, "COMPANY_FACILITY_VISIBILITY", { company_id: id, visible_to_facilities: visible }, { companyId: id });
+  await recordAudit(session!, "COMPANY_FACILITY_ENTRIES", { company_id: id, facility_entries_open: visible }, { companyId: id });
   revalidatePath("/admin/companies");
   clearAllCaches();
   return { success: true };

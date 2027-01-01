@@ -7,7 +7,7 @@ import { Card, Badge } from "@/components/ui";
 import { CompanyForm } from "./company-form";
 import { DeleteCompany } from "./delete-company";
 import { PurgeBeneficiaries } from "./purge-beneficiaries";
-import { toggleCompanyStatus, setCompanyFacilityVisibility } from "@/app/actions/company";
+import { toggleCompanyStatus, setCompanyFacilityEntries } from "@/app/actions/company";
 
 export default async function CompaniesPage() {
   const session = await getSessionWithFreshPermissions();
@@ -59,7 +59,7 @@ export default async function CompaniesPage() {
       card_pattern: c.card_pattern,
       logo: c.logo,
       is_active: c.is_active,
-      visible_to_facilities: c.visible_to_facilities as boolean,
+      facility_entries_open: c.facility_entries_open as boolean,
       _count: c._count,
       dental_ceiling: dentalPolicy?.ceiling_amount !== null && dentalPolicy ? Number(dentalPolicy.ceiling_amount) : null,
       dental_coverage: dentalPolicy ? Number(dentalPolicy.coverage_percent) : 100,
@@ -198,8 +198,8 @@ export default async function CompaniesPage() {
                           <Badge variant={company.is_active ? "success" : "danger"}>
                             {company.is_active ? "نشط" : "متوقف"}
                           </Badge>
-                          {!company.visible_to_facilities && (
-                            <Badge variant="warning" className="mt-1 text-[10px]">مخفية عن المرافق</Badge>
+                          {!company.facility_entries_open && (
+                            <Badge variant="warning" className="mt-1 text-[10px]">مغلقة أمام خصم المرافق</Badge>
                           )}
                         </td>
                         <td className="px-5 py-4">
@@ -220,13 +220,13 @@ export default async function CompaniesPage() {
                                 />
                               </>
                             )}
-                            <form action={(async () => { "use server"; await setCompanyFacilityVisibility(company.id, !company.visible_to_facilities); }) as unknown as (formData: FormData) => void}>
+                            <form action={(async () => { "use server"; await setCompanyFacilityEntries(company.id, !company.facility_entries_open); }) as unknown as (formData: FormData) => void}>
                               <button
                                 type="submit"
                                 className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 transition-colors hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-primary dark:hover:text-blue-400"
-                                title={company.visible_to_facilities ? "إخفاء عن المرافق (يبقى للمدير والموظف)" : "إظهار للمرافق"}
+                                title={company.facility_entries_open ? "إغلاق الخصم الجديد على المرافق (التقارير والإدارة تبقى)" : "إعادة فتح الخصم للمرافق"}
                               >
-                                {company.visible_to_facilities ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                                {company.facility_entries_open ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                               </button>
                             </form>
                             <form action={toggleCompanyStatus.bind(null, company.id, company.is_active) as unknown as (formData: FormData) => void}>

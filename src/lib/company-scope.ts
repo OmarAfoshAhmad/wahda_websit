@@ -1,5 +1,5 @@
 import type { ManagerPermissions, Session } from "./permissions";
-import { hasPermission } from "./permissions";
+import { canAccessAdmin, hasPermission } from "./permissions";
 import prisma from "./prisma";
 import { requireActiveFacilitySession } from "./session-guard";
 
@@ -81,16 +81,9 @@ export async function getAllowedCompanyIds(session: Pick<Session, "id">): Promis
   
   const hasExplicitAccess = account.company_accesses.length > 0;
   
-  if (account.computedRole === "FACILITY") {
-    // الشركات المخفية عن المرافق (وثائق منتهية) تبقى ظاهرة للمدير والموظف فقط
-    const companies = await prisma.insuranceCompany.findMany({
-      where: { deleted_at: null, visible_to_facilities: true },
-      select: { id: true },
-    });
-    return companies.map((company) => company.id);
-  }
   if (
-    account.computedRole === "SUPER_ADMIN" ||
+    account.computedRole === "SUPER_ADMIN" || 
+    account.computedRole === "FACILITY" || 
     (account.computedRole === "MANAGER" && !hasExplicitAccess)
   ) {
     const companies = await prisma.insuranceCompany.findMany({
@@ -196,4 +189,20 @@ export async function buildFacilityVisibilityWhere(
     company_accesses: { some: { company_id: { in: companyScope.allowedIds } } },
     service_capabilities: { some: { service_type_id: { in: serviceScope.allowedIds } } },
   };
+}
+
+export const FACILITY_ENTRIES_CLOSED_MESSAGE = "هذه الشركة مغلقة أمام الخصم الجديد من المرافق؛ التقارير متاحة والإدخال للإدارة فقط";
+
+/** الشركة المغلقة أمام المرافق: لا خصم/صرف جديد من حساب «مرفق»، بينما يبقى المدير والموظف يدخلون متأخراتهم وتبقى التقارير متاحة. */
+export async function isCompanyClosedToFacility(
+  session: Session,
+  companyId: string | null | undefined,
+  client: { insuranceCompany: { findFirst: typeof prisma.insuranceCompany.findFirst } } = prisma,
+): Promise<boolean> {
+  if (!companyId || canAccessAdmin(session)) return false;
+  const company = await client.insuranceCompany.findFirst({
+    where: { id: companyId, facility_entries_open: false },
+    select: { id: true },
+  });
+  return !!company;
 }
