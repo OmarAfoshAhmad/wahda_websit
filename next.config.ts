@@ -39,7 +39,7 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
-  serverExternalPackages: ["sharp", "pdfjs-dist", "@napi-rs/canvas"],
+  serverExternalPackages: ["sharp", "pdfjs-dist", "@napi-rs/canvas", "exceljs"],
   // رفع حد Server Actions لمنع أخطاء 502 على الطلبات الكبيرة
   experimental: {
     serverActions: {

@@ -210,7 +210,7 @@ export function Shell({
 
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center" suppressHydrationWarning>
               {/* ── روابط التنقل الرئيسية ── */}
-              <div className="flex items-center gap-1 pb-1 lg:pb-0" suppressHydrationWarning>
+              <div className="flex min-w-0 items-center gap-1 overflow-x-auto pb-1 lg:overflow-visible lg:pb-0" suppressHydrationWarning>
                 <div className="flex" suppressHydrationWarning>
                   {allNav.map((item) => (
                     <NavLink 
