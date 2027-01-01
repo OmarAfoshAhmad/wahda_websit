@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Archive, Loader2 } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui";
-import { openNewPolicyPeriod, previewNewPolicyPeriod, revertPolicyPeriodOpening, updateActivePolicyPeriod } from "@/app/actions/policy-periods";
+import { archivePreviousPolicyNames, openNewPolicyPeriod, previewNewPolicyPeriod, revertPolicyPeriodOpening, updateActivePolicyPeriod } from "@/app/actions/policy-periods";
 import { formatDateTripoli } from "@/lib/datetime";
 
 type Period = { id: string; companyId: string | null; companyName: string; name: string; startsOn: string; endsOn: string; status: "ACTIVE" | "ARCHIVED"; archivedAt: string | null; archivedBy: string | null; transactions: number; snapshots: number; postOpenTransactions: number };
@@ -104,6 +104,24 @@ export function PolicyPeriodsClient({ periods }: { periods: Period[] }) {
                 <Button type="submit" variant="outline" disabled={busy || revertName.trim() !== active.name}>تراجع عن الفتح</Button>
               </form>
             )}
+          </Card>
+
+          <Card className="space-y-2 p-4">
+            <h2 className="text-lg font-black">أرشفة أسماء الوثيقة السابقة</h2>
+            <p className="text-sm text-slate-500">تؤرشف من كان في الوثيقة السابقة ولم تُسجَّل له حركة في الوثيقة الحالية. الأسماء المضافة حديثًا ومن له حركة هذه الوثيقة لا يتأثرون، وتبقى الأسماء المؤرشفة في الأرشيف وسلة المحذوفات.</p>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => {
+              setMessage(null);
+              startBusy(async () => {
+                const result = await archivePreviousPolicyNames(companyId, false);
+                if ("error" in result && result.error) { setMessage({ ok: false, text: result.error }); return; }
+                if (!("toArchive" in result) || result.toArchive === 0) { setMessage({ ok: true, text: "لا توجد أسماء قابلة للأرشفة" }); return; }
+                if (!window.confirm(`أرشفة ${result.toArchive} اسمًا من ${result.previous} (يبقى ${result.remaining} نشطًا)؟`)) return;
+                const done = await archivePreviousPolicyNames(companyId, true);
+                if ("error" in done && done.error) { setMessage({ ok: false, text: done.error }); return; }
+                setMessage({ ok: true, text: "أُرشفت أسماء الوثيقة السابقة" });
+                router.refresh();
+              });
+            }}>أرشفة الأسماء القديمة</Button>
           </Card>
 
           <Card className="space-y-3 border-amber-200 p-4 dark:border-amber-900">

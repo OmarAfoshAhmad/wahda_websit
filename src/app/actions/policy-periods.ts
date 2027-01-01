@@ -291,3 +291,41 @@ export async function revertPolicyPeriodOpening(companyId: string, confirmName: 
     throw error;
   }
 }
+
+/**
+ * أرشفة أسماء الوثيقة السابقة بعد فتح وثيقة جديدة: من كان في لقطة آخر وثيقة مؤرشفة ولم تُسجَّل له
+ * أي حركة في الوثيقة النشطة يُحذف حذفًا ناعمًا (يبقى في الأرشيف وسلة المحذوفات). الأسماء المضافة
+ * بعد الفتح ومن له حركة في الوثيقة الحالية لا يُمسّون. confirm=false معاينة فقط.
+ */
+export async function archivePreviousPolicyNames(companyId: string, confirm: boolean) {
+  const session = await requireProgrammer();
+  if (!session) return { error: "غير مصرح" };
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const [active] = await tx.$queryRaw<Array<{ id: string; name: string }>>`SELECT id, name FROM "PolicyPeriod" WHERE status = 'ACTIVE' AND company_id = ${companyId} FOR UPDATE`;
+      if (!active) throw new Error("NO_ACTIVE");
+      const [previous] = await tx.$queryRaw<Array<{ id: string; name: string }>>`SELECT id, name FROM "PolicyPeriod" WHERE status = 'ARCHIVED' AND company_id = ${companyId} ORDER BY archived_at DESC NULLS LAST LIMIT 1`;
+      if (!previous) throw new Error("NO_PREVIOUS");
+      const eligible = Prisma.sql`
+        b.company_id = ${companyId} AND b.deleted_at IS NULL
+        AND EXISTS (SELECT 1 FROM "BeneficiaryPeriodSnapshot" s WHERE s.policy_period_id = ${previous.id} AND s.beneficiary_id = b.id)
+        AND NOT EXISTS (SELECT 1 FROM "Transaction" t WHERE t.beneficiary_id = b.id AND t.policy_period_id = ${active.id})`;
+      if (!confirm) {
+        const [row] = await tx.$queryRaw<Array<{ count: number }>>`SELECT COUNT(*)::int AS count FROM "Beneficiary" b WHERE ${eligible}`;
+        const [keep] = await tx.$queryRaw<Array<{ count: number }>>`SELECT COUNT(*)::int AS count FROM "Beneficiary" b WHERE b.company_id = ${companyId} AND b.deleted_at IS NULL AND NOT (${eligible})`;
+        return { success: true as const, preview: true as const, toArchive: row.count, remaining: keep.count, previous: previous.name };
+      }
+      await tx.$executeRaw`SELECT set_config('waad.skip_row_audit', '1', true)`;
+      const archived = await tx.$executeRaw`UPDATE "Beneficiary" b SET deleted_at = now() WHERE ${eligible}`;
+      await recordAudit(session, "ARCHIVE_PREVIOUS_POLICY_NAMES", { company_id: companyId, previous_period: previous, active_period: active, archived }, { companyId, tx });
+      return { success: true as const, preview: false as const, toArchive: archived, remaining: 0, previous: previous.name };
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "NO_ACTIVE") return { error: "لا توجد وثيقة نشطة لهذه الجهة" };
+    if (message === "NO_PREVIOUS") return { error: "لا توجد وثيقة سابقة مؤرشفة لهذه الجهة" };
+    throw error;
+  } finally {
+    if (confirm) { revalidatePath("/admin/policy-periods"); revalidatePath("/beneficiaries"); revalidateTag("beneficiary-counts", "max"); }
+  }
+}
