@@ -82,8 +82,9 @@ export function preciseCardMatchSql(column: Prisma.Sql, query: string) {
   const employee = card.replace(/^0+(?=.)/, "");
   const normalized = Prisma.sql`UPPER(REPLACE(REPLACE(${column}, ' ', ''), '-', ''))`;
   const safe = card.replace(/[^A-Z0-9]/g, "");
-  // "تنتهي بـ" من 3 خانات فأكثر (حتى لا يطابق "1" كل بطاقة آخرها 1)، و"تحتوي" للأجزاء الطويلة المقصودة (7+).
-  const suffix = safe.length >= 3 ? Prisma.sql`OR ${normalized} LIKE ${"%" + safe}` : Prisma.empty;
+  // "تنتهي بـ" من 3 خانات فأكثر (حتى لا يطابق "1" كل بطاقة آخرها 1)، مع لاحقة العائلة الاختيارية:
+  // 112 تطابق ...112 و...112M و...112F و...112W1 (صاحب البطاقة وأفراد أسرته). و"تحتوي" للأجزاء الطويلة المقصودة (7+).
+  const suffix = safe.length >= 3 ? Prisma.sql`OR ${normalized} ~ ${safe + "([A-Z][0-9]*)?$"}` : Prisma.empty;
   const contains = safe.length >= 7 ? Prisma.sql`OR ${normalized} LIKE ${"%" + safe + "%"}` : Prisma.empty;
   return Prisma.sql`(
     ${normalized} = ${card}
