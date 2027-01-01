@@ -743,12 +743,6 @@ export async function processImportJob(jobId: string, username: string) {
         })
         : [];
 
-      const existingPersonKeys = new Set(
-        existingPersons
-          .map((row) => personKey(row.name, row.birth_date))
-          .filter((key): key is string => Boolean(key))
-      );
-
       const personKeyToActiveRows = new Map<string, typeof existingPersons>();
       for (const row of existingPersons) {
         const key = personKey(row.name, row.birth_date);
@@ -757,6 +751,16 @@ export async function processImportJob(jobId: string, username: string) {
         arr.push(row);
         personKeyToActiveRows.set(key, arr);
       }
+
+      // «نفس الشخص» (الاسم + الميلاد) يُفحص داخل الشركة المستهدفة فقط، حتى لا يُسحب مستفيد من شركة أخرى
+      // بتطابق الاسم وسنة الميلاد (التي صارت تُخزَّن 1/1). إن لم تُعرف الشركة يبقى الفحص عامًا كما كان.
+      const scopedPersons = (row: typeof chunk[0], key: string) => {
+        const targetCompanyId = opts.company_id
+          || matchCompanyForCard(normalizeCardNumber(row.data.card_number), activeCompanies)?.id
+          || null;
+        const rows = personKeyToActiveRows.get(key) ?? [];
+        return targetCompanyId ? rows.filter((b) => b.company_id === targetCompanyId) : rows;
+      };
 
       // فرز وتصنيف الصفوف بحسب التطابق المعياري
       const resolvedInserts: typeof chunk = [];
@@ -791,7 +795,7 @@ export async function processImportJob(jobId: string, username: string) {
 
           const pKey = personKey(row.data.name, row.data.birth_date);
           const conflictingPerson = pKey
-            ? (personKeyToActiveRows.get(pKey) ?? []).find((b) => b.id !== keep.id)
+            ? scopedPersons(row, pKey).find((b) => b.id !== keep.id)
             : undefined;
           if (conflictingPerson) {
             throwPersonIdentityConflict(row, keep, conflictingPerson);
@@ -822,7 +826,7 @@ export async function processImportJob(jobId: string, username: string) {
           const deletedRow = deletedMatches[0];
           const pKey = personKey(row.data.name, row.data.birth_date);
           const conflictingPerson = pKey
-            ? (personKeyToActiveRows.get(pKey) ?? []).find((b) => b.id !== deletedRow.id)
+            ? scopedPersons(row, pKey).find((b) => b.id !== deletedRow.id)
             : undefined;
           if (conflictingPerson) {
             throwPersonIdentityConflict(row, deletedRow, conflictingPerson);
@@ -832,11 +836,11 @@ export async function processImportJob(jobId: string, username: string) {
         } else {
           // فحص تطابق الاسم والميلاد لتصحيح البطاقة
           const pKey = personKey(row.data.name, row.data.birth_date);
-          const matches = pKey ? (personKeyToActiveRows.get(pKey) ?? []) : [];
+          const matches = pKey ? scopedPersons(row, pKey) : [];
           if (pKey && matches.length === 1) {
             resolvedFixCards.push({ row, targetRow: matches[0] });
           } else {
-            if (pKey && existingPersonKeys.has(pKey) && matches.length !== 1) {
+            if (pKey && matches.length > 1) {
               skippedRows.push(createSkippedRowReport({
                 reason: "duplicate_person",
                 rowNumber: row.rowNumber,
