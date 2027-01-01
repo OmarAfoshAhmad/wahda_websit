@@ -4,10 +4,10 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Archive, Loader2 } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui";
-import { archivePreviousPolicyNames, openNewPolicyPeriod, previewNewPolicyPeriod, revertPolicyPeriodOpening, updateActivePolicyPeriod } from "@/app/actions/policy-periods";
+import { archivePreviousPolicyNames, extendPolicyPeriods, setPolicyExpiryEnforcement, openNewPolicyPeriod, previewNewPolicyPeriod, revertPolicyPeriodOpening, updateActivePolicyPeriod } from "@/app/actions/policy-periods";
 import { formatDateTripoli } from "@/lib/datetime";
 
-type Period = { id: string; companyId: string | null; companyName: string; name: string; startsOn: string; endsOn: string; status: "ACTIVE" | "ARCHIVED"; archivedAt: string | null; archivedBy: string | null; transactions: number; snapshots: number; postOpenTransactions: number };
+type Period = { id: string; companyId: string | null; companyName: string; name: string; startsOn: string; endsOn: string; status: "ACTIVE" | "ARCHIVED"; archivedAt: string | null; archivedBy: string | null; transactions: number; snapshots: number; postOpenTransactions: number; extensions: Array<{ id: string; oldEndsOn: string; newEndsOn: string; reason: string; by: string; at: string }> };
 type Preview = Extract<Awaited<ReturnType<typeof previewNewPolicyPeriod>>, { active: unknown }>;
 
 const money = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -15,7 +15,7 @@ const day = (isoDate: string) => formatDateTripoli(`${isoDate}T12:00:00Z`);
 const EMPTY_NEXT = { name: "", startsOn: "", endsOn: "", confirmName: "", startFresh: false };
 
 /** وثائق كل جهة: اختيار الجهة ثم تعديل وثيقتها الحالية أو فتح وثيقة جديدة لها وحدها. */
-export function PolicyPeriodsClient({ periods }: { periods: Period[] }) {
+export function PolicyPeriodsClient({ periods, expiry }: { periods: Period[]; expiry: { enforced: boolean; expiredCompanies: string[] } }) {
   const router = useRouter();
   const activeByCompany = useMemo(() => periods.filter((period) => period.status === "ACTIVE" && period.companyId), [periods]);
   const [companyId, setCompanyId] = useState("");
@@ -28,6 +28,41 @@ export function PolicyPeriodsClient({ periods }: { periods: Period[] }) {
   const [next, setNext] = useState(EMPTY_NEXT);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [revertName, setRevertName] = useState("");
+  const [today] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selected, setSelected] = useState<string[]>([]);
+  const [ext, setExt] = useState<{ mode: "months" | "date"; months: number; date: string; reason: string }>({ mode: "months", months: 3, date: "", reason: "" });
+  const toggleExpiryEnforcement = () => {
+    const enable = !expiry.enforced;
+    const warning = enable
+      ? `تفعيل إيقاف الخصم عند انتهاء الوثيقة؟\nسيتوقف الخصم الجديد من حسابات المرافق فورًا لـ ${expiry.expiredCompanies.length} جهة منتهية وثيقتها${expiry.expiredCompanies.length ? `: ${expiry.expiredCompanies.join("، ")}` : ""}.\nالمدير والموظف لا يتأثران، وتبقى الشركات والتقارير ظاهرة. يُستأنف الخصم بتمديد الوثيقة أو فتح وثيقة جديدة.`
+      : "إلغاء إيقاف الخصم عند انتهاء الوثيقة؟ سيعود الخصم للمرافق على كل الشركات حتى المنتهية وثائقها.";
+    if (!window.confirm(warning)) return;
+    setMessage(null);
+    startBusy(async () => {
+      const result = await setPolicyExpiryEnforcement(enable);
+      if ("error" in result && result.error) { setMessage({ ok: false, text: result.error }); return; }
+      setMessage({ ok: true, text: enable ? "فُعّل إيقاف الخصم عند انتهاء الوثيقة" : "أُلغي إيقاف الخصم عند انتهاء الوثيقة" });
+      router.refresh();
+    });
+  };
+  const toggleSelected = (id: string) => setSelected((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  const runExtension = () => {
+    if (selected.length === 0) { setMessage({ ok: false, text: "اختر جهة واحدة على الأقل من الجدول" }); return; }
+    const what = ext.mode === "months" ? `${ext.months} أشهر` : `إلى ${ext.date}`;
+    if (!window.confirm(`تمديد وثائق ${selected.length} جهة (${what})؟ لا تتغير الأرصدة ولا تُؤرشف الوثيقة.`)) return;
+    setMessage(null);
+    startBusy(async () => {
+      const result = await extendPolicyPeriods({ companyIds: selected, ...(ext.mode === "months" ? { months: ext.months } : { newEndsOn: ext.date }), reason: ext.reason });
+      if ("error" in result && result.error) { setMessage({ ok: false, text: result.error }); return; }
+      if ("results" in result && result.results) {
+        const skipped = result.results.filter((item) => !item.ok).map((item) => `${item.company}: ${item.message}`);
+        setMessage({ ok: skipped.length === 0, text: `مُدِّدت ${result.extended} وثيقة${skipped.length ? `، وتخطّي ${skipped.length}: ${skipped.join(" | ")}` : ""}` });
+      }
+      setSelected([]);
+      setExt((prev) => ({ ...prev, reason: "" }));
+      router.refresh();
+    });
+  };
   const canRevert = Boolean(active && active.postOpenTransactions === 0 && companyPeriods.some((period) => period.status === "ARCHIVED"));
 
   const choose = (id: string) => {
@@ -66,15 +101,17 @@ export function PolicyPeriodsClient({ periods }: { periods: Period[] }) {
         <h2 className="text-lg font-black">وثائق الجهات</h2>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead><tr className="bg-slate-50 text-slate-500 dark:bg-slate-800"><th className="p-2 text-start">الجهة</th><th className="p-2 text-start">الوثيقة الحالية</th><th className="p-2 text-start">السريان</th><th className="p-2 text-end">الحركات</th><th className="p-2" /></tr></thead>
+            <thead><tr className="bg-slate-50 text-slate-500 dark:bg-slate-800"><th className="p-2"><input type="checkbox" aria-label="تحديد الكل" checked={selected.length > 0 && selected.length === activeByCompany.length} onChange={(event) => setSelected(event.target.checked ? activeByCompany.map((item) => item.companyId!) : [])} /></th><th className="p-2 text-start">الجهة</th><th className="p-2 text-start">الوثيقة الحالية</th><th className="p-2 text-start">السريان</th><th className="p-2 text-end">الحركات</th><th className="p-2" /></tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {activeByCompany.map((period) => {
                 const ending = period.endsOn <= soonCutoff;
+                const expired = period.endsOn < today;
                 return (
                   <tr key={period.id} className={period.companyId === companyId ? "bg-primary/5" : ""}>
-                    <td className="p-2 font-bold">{period.companyName}</td>
+                    <td className="p-2"><input type="checkbox" aria-label={`تحديد ${period.companyName}`} checked={selected.includes(period.companyId!)} onChange={() => toggleSelected(period.companyId!)} /></td>
+                    <td className="p-2 font-bold">{period.companyName}{period.extensions.length > 0 && <span className="mr-2 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">ممدَّدة ×{period.extensions.length}</span>}</td>
                     <td className="p-2">{period.name}</td>
-                    <td className={`p-2 tabular-nums ${ending ? "font-bold text-amber-700" : ""}`}>{day(period.startsOn)} — {day(period.endsOn)}{ending ? " (تنتهي قريبًا)" : ""}</td>
+                    <td className={`p-2 tabular-nums ${expired ? "font-bold text-rose-700" : ending ? "font-bold text-amber-700" : ""}`}>{day(period.startsOn)} — {day(period.endsOn)}{expired ? " (منتهية)" : ending ? " (تنتهي قريبًا)" : ""}</td>
                     <td className="p-2 text-end tabular-nums">{period.transactions.toLocaleString("en")}</td>
                     <td className="p-2 text-end"><Button type="button" variant="outline" className="h-8 px-3 text-xs" onClick={() => choose(period.companyId!)}>إدارة</Button></td>
                   </tr>
@@ -85,12 +122,51 @@ export function PolicyPeriodsClient({ periods }: { periods: Period[] }) {
         </div>
       </Card>
 
+      <Card className={`space-y-2 p-4 ${expiry.enforced ? "border-emerald-300" : "border-amber-300"}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-black">إيقاف الخصم عند انتهاء الوثيقة: {expiry.enforced ? "مُفعَّل" : "غير مُفعَّل"}</h2>
+            <p className="text-sm text-slate-500">عند التفعيل تتوقف حسابات المرافق عن الخصم الجديد على أي شركة انتهت وثيقتها، وتبقى الشركة والتقارير ظاهرة، ويبقى المدير والموظف يدخلون المتأخرات. يُستأنف الخصم بالتمديد أو بفتح وثيقة جديدة. الآن: {expiry.expiredCompanies.length} جهة منتهية وثيقتها.</p>
+          </div>
+          <Button type="button" variant={expiry.enforced ? "outline" : undefined} disabled={busy} onClick={toggleExpiryEnforcement}>{expiry.enforced ? "إلغاء الإيقاف" : "تفعيل الإيقاف"}</Button>
+        </div>
+      </Card>
+
+      <Card className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-black">تمديد الوثائق</h2>
+          <div className="flex gap-2 text-xs">
+            <Button type="button" variant="outline" className="h-8 px-3 text-xs" onClick={() => setSelected(activeByCompany.filter((item) => item.endsOn < today).map((item) => item.companyId!))}>تحديد المنتهية</Button>
+            <Button type="button" variant="outline" className="h-8 px-3 text-xs" onClick={() => setSelected(activeByCompany.filter((item) => item.endsOn <= soonCutoff).map((item) => item.companyId!))}>تحديد المنتهية والقريبة</Button>
+          </div>
+        </div>
+        <p className="text-sm text-slate-500">يمدّد نهاية الوثيقة الحالية للجهات المحددة في الجدول دون أرشفة ودون تغيير الأرصدة، فيستمر الخصم والتقارير على الوثيقة نفسها. يُسجَّل كل تمديد بسببه.</p>
+        <div className="grid gap-2 lg:grid-cols-[auto_1fr_auto]">
+          <div className="flex flex-wrap items-center gap-2 text-sm font-bold">
+            <label className="flex items-center gap-1"><input type="radio" checked={ext.mode === "months"} onChange={() => setExt({ ...ext, mode: "months" })} />بعدد أشهر</label>
+            <select value={ext.months} disabled={ext.mode !== "months"} onChange={(event) => setExt({ ...ext, months: Number(event.target.value) })} className="h-9 rounded-md border bg-white px-2 dark:bg-slate-900" aria-label="عدد الأشهر">
+              {[1, 2, 3, 6, 9, 12, 18, 24].map((value) => <option key={value} value={value}>{value} {value <= 10 ? "أشهر" : "شهرًا"}</option>)}
+            </select>
+            <label className="flex items-center gap-1"><input type="radio" checked={ext.mode === "date"} onChange={() => setExt({ ...ext, mode: "date" })} />إلى تاريخ</label>
+            <Input type="date" value={ext.date} disabled={ext.mode !== "date"} onChange={(event) => setExt({ ...ext, date: event.target.value })} dir="ltr" className="w-40" aria-label="تاريخ النهاية الجديد" />
+          </div>
+          <Input value={ext.reason} onChange={(event) => setExt({ ...ext, reason: event.target.value })} placeholder="سبب التمديد (مطلوب)، مثل: تمديد العقد حتى إتمام التجديد" maxLength={300} aria-label="سبب التمديد" />
+          <Button type="button" disabled={busy || selected.length === 0 || ext.reason.trim().length < 3 || (ext.mode === "date" && !ext.date)} onClick={runExtension}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : `تمديد المحدد (${selected.length})`}</Button>
+        </div>
+      </Card>
+
       {message && <p role={message.ok ? "status" : "alert"} className={`rounded-lg px-3 py-2 text-sm font-bold ${message.ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{message.text}</p>}
 
       {active && (
         <>
           <Card className="space-y-3 p-4">
             <h2 className="text-lg font-black">{active.companyName}: الوثيقة الحالية</h2>
+            {active.extensions.length > 0 && (
+              <ul className="space-y-1 rounded-lg bg-sky-50 p-3 text-xs text-sky-900 dark:bg-sky-950/30 dark:text-sky-200">
+                <li className="font-black">سجل التمديد</li>
+                {active.extensions.map((item) => <li key={item.id}>{day(item.oldEndsOn)} ← {day(item.newEndsOn)} · {item.reason} · {item.by}</li>)}
+              </ul>
+            )}
             <form className="grid gap-2 sm:grid-cols-[1fr_auto_auto_auto]" onSubmit={(event) => { event.preventDefault(); run(() => updateActivePolicyPeriod({ companyId, ...edit }), "حُفظت الوثيقة الحالية"); }}>
               <Input value={edit.name} onChange={(event) => setEdit({ ...edit, name: event.target.value })} placeholder="اسم الوثيقة" aria-label="اسم الوثيقة الحالية" />
               <label className="flex items-center gap-1 text-xs font-bold">من<Input type="date" value={edit.startsOn} onChange={(event) => setEdit({ ...edit, startsOn: event.target.value })} dir="ltr" className="w-40" /></label>

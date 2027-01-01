@@ -7,6 +7,9 @@ import { getSessionWithFreshPermissions } from "@/lib/session-guard";
 import { getCurrentInitialBalance } from "@/lib/initial-balance";
 import { BASE_BALANCE_SPENT_SUM_SQL } from "@/lib/base-balance-ledger";
 import { recordAudit } from "@/lib/audit";
+import { addMonthsKeepingMonthEnd } from "@/lib/policy-extension";
+import { getPolicyExpiryEnforced, setSystemSetting, ENFORCE_POLICY_EXPIRY_KEY } from "@/lib/system-settings";
+import { todayInTripoli } from "@/lib/company-scope";
 
 /**
  * الوثائق لكل جهة (شركة): لكل شركة وثيقة نشطة واحدة، تُجدَّد في موعد عقدها وحدها.
@@ -42,7 +45,11 @@ export async function listPolicyPeriods() {
   if (!session) return { error: "غير مصرح", periods: [] };
   const periods = await prisma.policyPeriod.findMany({
     orderBy: [{ company: { name: "asc" } }, { starts_on: "desc" }],
-    include: { company: { select: { id: true, name: true } }, _count: { select: { transactions: true, snapshots: true } } },
+    include: {
+      company: { select: { id: true, name: true } },
+      _count: { select: { transactions: true, snapshots: true } },
+      extensions: { orderBy: { created_at: "desc" }, take: 5 },
+    },
   });
   const activeIds = periods.filter((period) => period.status === "ACTIVE").map((period) => period.id);
   const postOpen = activeIds.length ? await prisma.$queryRaw<Array<{ id: string; n: number }>>`
@@ -65,6 +72,7 @@ export async function listPolicyPeriods() {
       transactions: period._count.transactions,
       snapshots: period._count.snapshots,
       postOpenTransactions: postOpenOf.get(period.id) ?? 0,
+      extensions: period.extensions.map((item) => ({ id: item.id, oldEndsOn: iso(item.old_ends_on), newEndsOn: iso(item.new_ends_on), reason: item.reason, by: item.created_by, at: item.created_at.toISOString() })),
     })),
   };
 }
@@ -328,4 +336,64 @@ export async function archivePreviousPolicyNames(companyId: string, confirm: boo
   } finally {
     if (confirm) { revalidatePath("/admin/policy-periods"); revalidatePath("/beneficiaries"); revalidateTag("beneficiary-counts", "max"); }
   }
+}
+
+/**
+ * تمديد نهاية الوثيقة النشطة لجهة أو عدة جهات دفعة واحدة، دون أرشفة ودون المساس بالأرصدة:
+ * إما بعدد أشهر (من نهاية كل وثيقة) أو بتاريخ نهاية موحّد. يُسجَّل كل تمديد بسببه في سجل التمديد.
+ */
+export async function extendPolicyPeriods(input: { companyIds: string[]; months?: number; newEndsOn?: string; reason: string }) {
+  const session = await requireProgrammer();
+  if (!session) return { error: "غير مصرح" };
+  const reason = input.reason.trim().slice(0, 300);
+  if (reason.length < 3) return { error: "اكتب سبب التمديد" };
+  const companyIds = [...new Set(input.companyIds.filter(Boolean))];
+  if (companyIds.length === 0) return { error: "اختر جهة واحدة على الأقل" };
+  if (companyIds.length > 100) return { error: "الحد الأقصى 100 جهة في المرة الواحدة" };
+  const byDate = typeof input.newEndsOn === "string" && input.newEndsOn !== "";
+  if (byDate && (!DATE_RE.test(input.newEndsOn!) || iso(new Date(`${input.newEndsOn}T00:00:00Z`)) !== input.newEndsOn)) return { error: "تاريخ النهاية غير صالح" };
+  if (!byDate && !(Number.isInteger(input.months) && input.months! >= 1 && input.months! <= 36)) return { error: "اختر عدد أشهر بين 1 و36 أو تاريخ نهاية" };
+
+  const results = await prisma.$transaction(async (tx) => {
+    const out: Array<{ companyId: string; company: string; ok: boolean; message: string; newEndsOn?: string }> = [];
+    for (const companyId of companyIds) {
+      const [period] = await tx.$queryRaw<Array<{ id: string; name: string; ends_on: Date; company_name: string | null }>>`
+        SELECT p.id, p.name, p.ends_on, c.name AS company_name FROM "PolicyPeriod" p
+        LEFT JOIN "InsuranceCompany" c ON c.id = p.company_id
+        WHERE p.status = 'ACTIVE' AND p.company_id = ${companyId} FOR UPDATE OF p`;
+      if (!period) { out.push({ companyId, company: companyId, ok: false, message: "لا توجد وثيقة نشطة" }); continue; }
+      const oldEnds = iso(period.ends_on);
+      const newEnds = byDate ? input.newEndsOn! : addMonthsKeepingMonthEnd(oldEnds, input.months!);
+      const company = period.company_name ?? companyId;
+      if (newEnds <= oldEnds) { out.push({ companyId, company, ok: false, message: `التاريخ الجديد (${newEnds}) ليس بعد النهاية الحالية (${oldEnds})` }); continue; }
+      await tx.policyPeriod.update({ where: { id: period.id }, data: { ends_on: new Date(`${newEnds}T00:00:00Z`) } });
+      await tx.policyPeriodExtension.create({ data: { policy_period_id: period.id, old_ends_on: period.ends_on, new_ends_on: new Date(`${newEnds}T00:00:00Z`), reason, created_by: session.username } });
+      await recordAudit(session, "EXTEND_POLICY_PERIOD", { period_id: period.id, period_name: period.name, company, old_ends_on: oldEnds, new_ends_on: newEnds, reason }, { companyId, tx });
+      out.push({ companyId, company, ok: true, message: `${oldEnds} ← ${newEnds}`, newEndsOn: newEnds });
+    }
+    return out;
+  });
+  revalidatePath("/admin/policy-periods");
+  const extended = results.filter((item) => item.ok).length;
+  return { success: true as const, extended, skipped: results.length - extended, results };
+}
+
+/** حالة إيقاف الخصم عند انتهاء الوثيقة، وعدد الجهات المنتهية وثائقها الآن (ما سيتأثر لو فُعّل). */
+export async function getPolicyExpiryStatus() {
+  const session = await requireProgrammer();
+  if (!session) return { error: "غير مصرح" as const };
+  const expired = await prisma.policyPeriod.findMany({
+    where: { status: "ACTIVE", company_id: { not: null }, ends_on: { lt: new Date(`${todayInTripoli()}T00:00:00Z`) } },
+    select: { company: { select: { name: true } } },
+  });
+  return { enforced: await getPolicyExpiryEnforced(), expiredCompanies: expired.map((item) => item.company?.name ?? "").filter(Boolean) };
+}
+
+export async function setPolicyExpiryEnforcement(enabled: boolean) {
+  const session = await requireProgrammer();
+  if (!session) return { error: "غير مصرح" };
+  await setSystemSetting(ENFORCE_POLICY_EXPIRY_KEY, enabled ? "true" : "false", "إيقاف الخصم الجديد على المرافق عند انتهاء وثيقة الشركة");
+  await recordAudit(session, "SET_POLICY_EXPIRY_ENFORCEMENT", { enabled });
+  revalidatePath("/admin/policy-periods");
+  return { success: true as const };
 }

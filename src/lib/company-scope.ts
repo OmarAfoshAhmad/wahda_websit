@@ -2,6 +2,7 @@ import type { ManagerPermissions, Session } from "./permissions";
 import { canAccessAdmin, hasPermission } from "./permissions";
 import prisma from "./prisma";
 import { requireActiveFacilitySession } from "./session-guard";
+import { getPolicyExpiryEnforced } from "./system-settings";
 
 export class ScopeAccessError extends Error {
   readonly status: number;
@@ -191,18 +192,37 @@ export async function buildFacilityVisibilityWhere(
   };
 }
 
-export const FACILITY_ENTRIES_CLOSED_MESSAGE = "هذه الشركة مغلقة أمام الخصم الجديد من المرافق؛ التقارير متاحة والإدخال للإدارة فقط";
+export const FACILITY_ENTRIES_CLOSED_MESSAGE = "هذه الشركة مغلقة أمام الخصم الجديد من المرافق (إغلاق يدوي أو انتهاء الوثيقة)؛ التقارير متاحة والإدخال للإدارة فقط";
 
-/** الشركة المغلقة أمام المرافق: لا خصم/صرف جديد من حساب «مرفق»، بينما يبقى المدير والموظف يدخلون متأخراتهم وتبقى التقارير متاحة. */
+/** تاريخ اليوم بتوقيت طرابلس YYYY-MM-DD. */
+export function todayInTripoli(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Tripoli", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+type ClosureClient = {
+  insuranceCompany: { findFirst: typeof prisma.insuranceCompany.findFirst };
+  policyPeriod?: { findFirst: typeof prisma.policyPeriod.findFirst };
+};
+
+/**
+ * الشركة المغلقة أمام المرافق: لا خصم/صرف جديد من حساب «مرفق»، بينما يبقى المدير والموظف يدخلون متأخراتهم وتبقى الشركة
+ * والتقارير ظاهرة. تُغلق يدويًا (facility_entries_open)، أو تلقائيًا بانتهاء وثيقتها النشطة إن فُعّل إيقاف الخصم عند الانتهاء.
+ */
 export async function isCompanyClosedToFacility(
   session: Session,
   companyId: string | null | undefined,
-  client: { insuranceCompany: { findFirst: typeof prisma.insuranceCompany.findFirst } } = prisma,
+  client: ClosureClient = prisma,
 ): Promise<boolean> {
   if (!companyId || canAccessAdmin(session)) return false;
-  const company = await client.insuranceCompany.findFirst({
+  const manuallyClosed = await client.insuranceCompany.findFirst({
     where: { id: companyId, facility_entries_open: false },
     select: { id: true },
   });
-  return !!company;
+  if (manuallyClosed) return true;
+  if (!client.policyPeriod || !(await getPolicyExpiryEnforced())) return false;
+  const expired = await client.policyPeriod.findFirst({
+    where: { company_id: companyId, status: "ACTIVE", ends_on: { lt: new Date(`${todayInTripoli()}T00:00:00Z`) } },
+    select: { id: true },
+  });
+  return !!expired;
 }

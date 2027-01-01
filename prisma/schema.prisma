@@ -263,9 +263,24 @@ model PolicyPeriod {
   company      InsuranceCompany?           @relation(fields: [company_id], references: [id])
   transactions Transaction[]
   snapshots    BeneficiaryPeriodSnapshot[]
+  extensions   PolicyPeriodExtension[]
 
   @@index([status])
   @@index([company_id, status])
+}
+
+/// سجل تمديد نهاية الوثيقة: من أي تاريخ إلى أي تاريخ ولماذا ومن نفّذه.
+model PolicyPeriodExtension {
+  id               String       @id @default(cuid())
+  policy_period_id String
+  old_ends_on      DateTime     @db.Date
+  new_ends_on      DateTime     @db.Date
+  reason           String
+  created_by       String
+  created_at       DateTime     @default(now())
+  policy_period    PolicyPeriod @relation(fields: [policy_period_id], references: [id], onDelete: Cascade)
+
+  @@index([policy_period_id, created_at])
 }
 
 enum PolicyPeriodStatus {
