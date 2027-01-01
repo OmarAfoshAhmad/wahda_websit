@@ -160,6 +160,11 @@ const FACILITY_ALLOWED_PERMISSION_KEYS = [
   "cancel_pharmacy_dispense_item",
   "view_pharmacy_beneficiaries",
   "manage_facility_staff",
+  // حساسة: لا تُمنح افتراضيًا. تعمل ضمن مجموعة المرفق (حسابه وفروعه) فقط.
+  "export_data",
+  "cancel_transactions",
+  "edit_transaction",
+  "delete_transaction",
 ] as const satisfies ReadonlyArray<PermissionKey>;
 
 const ROLE_ALLOWED_PERMISSION_KEYS: Record<PermissionPolicyRole, ReadonlyArray<PermissionKey>> = {

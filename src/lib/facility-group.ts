@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { canAccessAdmin, type Session } from "@/lib/permissions";
 
 /**
  * مجموعة المرفق في الكشوف: الحساب الرئيسي يرى نفسه وكل فروعه (حتى الموقوفة، للتاريخ)،
@@ -22,4 +23,16 @@ export async function facilityGroupOf(session: { id: string; name: string; paren
 /** معرّفات المرافق التي يُقرأ منها كشف هذا الحساب، مع فلتر فرع اختياري. */
 export async function facilityIdsFor(session: { id: string; name: string; parent_facility_id?: string | null }, filter?: string | null): Promise<string[]> {
   return pickFacilityIds(await facilityGroupOf(session), filter);
+}
+
+/** أفعال الإدارة على سجل تخص مرفقًا: للإدارة كل السجلات، وللمرفق سجلات مجموعته فقط. */
+export async function canActOnFacilityRecord(session: Session, recordFacilityId: string): Promise<boolean> {
+  if (canAccessAdmin(session)) return true;
+  return (await facilityIdsFor(session)).includes(recordFacilityId);
+}
+
+/** شرط Prisma يقيّد حركات حساب مرفق بمجموعته؛ فارغ للإدارة. */
+export async function facilityTransactionWhere(session: Session): Promise<{ facility_id?: { in: string[] } }> {
+  if (canAccessAdmin(session)) return {};
+  return { facility_id: { in: await facilityIdsFor(session) } };
 }

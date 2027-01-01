@@ -19,7 +19,7 @@ export function transactionCompanyScope(allowedCompanyIds: string[]): Pick<Prism
  * وإنشاء حركة إلغاء عاكسة للسقف. يستخدمها إلغاء الحركات العام وإلغاء صرف الصيدلية حتى لا يتكرر منطق المحاسبة.
  * ترمي TX_NOT_FOUND أو TX_ALREADY_CANCELLED أو TX_IS_CANCELLATION.
  */
-export async function cancelTransactionInTx(tx: TxClient, transactionId: string, actor: { id: string; username: string }, allowedCompanyIds?: string[]) {
+export async function cancelTransactionInTx(tx: TxClient, transactionId: string, actor: { id: string; username: string }, allowedCompanyIds?: string[], facilityIds?: string[]) {
   // 1. قفل الحركة أولاً بحزم لمنع ثغرة TOCTOU والاسترجاع المزدوج
   const lockedTx = await tx.$queryRaw<Array<{ is_cancelled: boolean; type: string }>>`
     SELECT is_cancelled, type FROM "Transaction"
@@ -42,6 +42,8 @@ export async function cancelTransactionInTx(tx: TxClient, transactionId: string,
   }
   const companyId = transaction.company_id ?? transaction.beneficiary.company_id;
   if (companyId && allowedCompanyIds && !allowedCompanyIds.includes(companyId)) throw new Error("TX_NOT_FOUND");
+  // حساب مرفق لا يلغي إلا حركات مجموعته (حسابه وفروعه).
+  if (facilityIds && !facilityIds.includes(transaction.facility_id)) throw new Error("TX_NOT_FOUND");
   if (lockedTx[0].is_cancelled) throw new Error("TX_ALREADY_CANCELLED");
   if (lockedTx[0].type === "CANCELLATION") throw new Error("TX_IS_CANCELLATION");
 

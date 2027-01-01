@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCappedWindow, getFiscalYear } from "@/lib/insurance/fiscal-year";
 import ExcelJS from "exceljs";
 import { requireActiveFacilitySession, hasPermission } from "@/lib/session-guard";
+import { canAccessAdmin } from "@/lib/permissions";
 import { checkRateLimit } from "@/lib/rate-limit";
 import prisma from "@/lib/prisma";
 import { logger } from "@/lib/logger";
@@ -18,7 +19,8 @@ export async function GET(request: NextRequest) {
   if (!session) {
     return new NextResponse("Unauthorized", { status: 401 });
   }
-  const canExport = hasPermission(session, "export_data");
+  // تصدير المستفيدين للإدارة فقط؛ صلاحية التصدير عند المرفق تخص حركات مجموعته.
+  const canExport = canAccessAdmin(session) && hasPermission(session, "export_data");
   if (!canExport) {
     return new NextResponse("Forbidden", { status: 403 });
   }

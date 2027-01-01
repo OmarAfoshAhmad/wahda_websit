@@ -2,6 +2,7 @@
 
 import prisma from "@/lib/prisma";
 import { getAllowedCompanyIds } from "@/lib/company-scope";
+import { facilityTransactionWhere } from "@/lib/facility-group";
 import { transactionCompanyScope } from "@/lib/transaction-cancel";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { logger } from "@/lib/logger";
@@ -29,7 +30,7 @@ export async function deleteCancellationTransaction(cancellationId: string) {
     } | null = null;
 
     // FIX TOCTOU: نقرأ الحركة داخل الـ Transaction لمنع تغير البيانات بين القراءة والقفل
-    const scope = transactionCompanyScope(await getAllowedCompanyIds(session));
+    const scope = { ...transactionCompanyScope(await getAllowedCompanyIds(session)), ...(await facilityTransactionWhere(session)) };
     await prisma.$transaction(async (tx) => {
       // 1. قفل حركة الإلغاء فوراً لمنع التزامن المزدوج
       const lockedCancel = await tx.$queryRaw<Array<{ type: string; original_transaction_id: string | null; amount: number; beneficiary_id: string; is_cancelled: boolean }>>`
@@ -187,7 +188,7 @@ export async function deleteCancellationPair(cancellationId: string) {
       return { error: "غير مصرح لك بإجراء هذه العملية" };
     }
 
-    const scope = transactionCompanyScope(await getAllowedCompanyIds(session));
+    const scope = { ...transactionCompanyScope(await getAllowedCompanyIds(session)), ...(await facilityTransactionWhere(session)) };
     await prisma.$transaction(async (tx) => {
       const lockedCancel = await tx.$queryRaw<Array<{ id: string; type: string; is_cancelled: boolean; original_transaction_id: string | null; beneficiary_id: string }>>`
         SELECT id, type, is_cancelled, original_transaction_id, beneficiary_id FROM "Transaction"
@@ -311,7 +312,7 @@ export async function restoreSingleTransaction(transactionId: string) {
       return { error: "غير مصرح لك بإجراء هذه العملية" };
     }
 
-    const scope = transactionCompanyScope(await getAllowedCompanyIds(session));
+    const scope = { ...transactionCompanyScope(await getAllowedCompanyIds(session)), ...(await facilityTransactionWhere(session)) };
     await prisma.$transaction(async (tx) => {
       const lockedTx = await tx.$queryRaw<Array<{ id: string; is_cancelled: boolean; beneficiary_id: string }>>`
         SELECT id, is_cancelled, beneficiary_id FROM "Transaction"
@@ -396,7 +397,7 @@ export async function deleteSingleTransactionPermanently(transactionId: string) 
       return { error: "غير مصرح لك بإجراء هذه العملية" };
     }
 
-    const scope = transactionCompanyScope(await getAllowedCompanyIds(session));
+    const scope = { ...transactionCompanyScope(await getAllowedCompanyIds(session)), ...(await facilityTransactionWhere(session)) };
     await prisma.$transaction(async (tx) => {
       const lockedTx = await tx.$queryRaw<Array<{ id: string; is_cancelled: boolean; beneficiary_id: string }>>`
         SELECT id, is_cancelled, beneficiary_id FROM "Transaction"

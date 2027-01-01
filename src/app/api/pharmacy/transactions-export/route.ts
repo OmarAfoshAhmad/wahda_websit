@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 import prisma from "@/lib/prisma";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
 import { canAccessAdmin } from "@/lib/permissions";
+import { facilityIdsFor } from "@/lib/facility-group";
 import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
 import { buildDispenseWhere, DISPENSE_CATEGORIES, type DispenseFilterParams } from "@/lib/pharmacy/dispense-filter";
 import { formatDateTripoli } from "@/lib/datetime";
@@ -13,11 +14,11 @@ const MAX_ROWS = 50_000;
 export async function GET(request: Request) {
   const session = await getSessionWithFreshPermissions();
   if (!session) return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
-  if (!canAccessAdmin(session) || (!hasPermission(session, "pharmacy_services") && !hasPermission(session, "view_pharmacy_beneficiaries"))) return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
+  if ((!hasPermission(session, "pharmacy_services") && !hasPermission(session, "view_pharmacy_beneficiaries"))) return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
   if (!session.is_admin && !hasPermission(session, "export_data")) return NextResponse.json({ error: "لا تملك صلاحية التصدير" }, { status: 403 });
 
   const params = Object.fromEntries(new URL(request.url).searchParams) as DispenseFilterParams;
-  const { where, deletedView } = buildDispenseWhere(params, { allowedCompanyIds: await getPharmacyCompanyIds(session), facilityIds: null });
+  const { where, deletedView } = buildDispenseWhere(params, { allowedCompanyIds: await getPharmacyCompanyIds(session), facilityIds: canAccessAdmin(session) ? null : await facilityIdsFor(session, params.facility) });
   const rows = await prisma.pharmacyDispense.findMany({
     where, orderBy: { created_at: "asc" }, take: MAX_ROWS,
     select: {

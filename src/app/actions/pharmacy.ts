@@ -6,6 +6,7 @@ import path from "node:path";
 import type { PharmacyAttachmentKind } from "@prisma/client";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { canActOnFacilityRecord } from "@/lib/facility-group";
 import { orderByIds, rankBeneficiaryIds } from "@/lib/beneficiary-search";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
 import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
@@ -872,6 +873,7 @@ export async function editPharmacyDispense(
   const access = await requirePharmacySession(target.company_id, "write");
   if ("error" in access) return { error: access.error };
   const { session } = access;
+  if (!(await canActOnFacilityRecord(session, target.facility_id))) return { error: "الصرف غير موجود" };
   const today = getTripoliDayWindow(new Date());
   const ownSameDay = target.facility_id === session.id && target.created_at >= today.start && target.created_at < today.end;
   if (!hasPermission(session, "cancel_transactions") && !ownSameDay) return { error: "تعديل الصرف بعد يومه يتطلب صلاحية إلغاء الحركات" };
@@ -993,6 +995,7 @@ export async function replacePharmacyDispenseAttachment(formData: FormData) {
   const access = await requirePharmacySession(dispense.company_id, "write");
   if ("error" in access) return { error: access.error };
   const { session } = access;
+  if (!(await canActOnFacilityRecord(session, dispense.facility_id))) return { error: "الصرف غير موجود" };
   const today = getTripoliDayWindow(new Date());
   const ownSameDay = dispense.facility_id === session.id && dispense.created_at >= today.start && dispense.created_at < today.end;
   if (!hasPermission(session, "cancel_transactions") && !ownSameDay) return { error: "تعديل الصرف بعد يومه يتطلب صلاحية إلغاء الحركات" };
@@ -1027,6 +1030,7 @@ export async function cancelPharmacyDispense(dispenseId: string, reason: string)
   const access = await requirePharmacySession(dispense.company_id, "write");
   if ("error" in access) return { error: access.error };
   const { session } = access;
+  if (!(await canActOnFacilityRecord(session, dispense.facility_id))) return { error: "الصرف غير موجود" };
   const today = getTripoliDayWindow(new Date());
   const ownSameDay = dispense.facility_id === session.id && dispense.created_at >= today.start && dispense.created_at < today.end;
   if (!hasPermission(session, "cancel_transactions") && !ownSameDay) {
@@ -1095,10 +1099,11 @@ async function eachDispense(ids: string[], run: (dispenseId: string) => Promise<
  */
 export async function restorePharmacyDispenses(dispenseIds: string[]) {
   return eachDispense(dispenseIds, async (id) => {
-    const target = await prisma.pharmacyDispense.findUnique({ where: { id }, select: { company_id: true, beneficiary_id: true, transaction_id: true } });
+    const target = await prisma.pharmacyDispense.findUnique({ where: { id }, select: { company_id: true, facility_id: true, beneficiary_id: true, transaction_id: true } });
     if (!target) return "الصرف غير موجود";
     const access = await requirePharmacySession(target.company_id, "write");
     if ("error" in access) return access.error ?? "غير مصرح";
+    if (!(await canActOnFacilityRecord(access.session, target.facility_id))) return "الصرف غير موجود";
     if (!hasPermission(access.session, "cancel_transactions")) return "الاستعادة تتطلب صلاحية إلغاء الحركات";
     await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Transaction" WHERE id = ${target.transaction_id} FOR UPDATE`;
@@ -1163,11 +1168,12 @@ export async function deletePharmacyDispensesPermanently(dispenseIds: string[]) 
   return eachDispense(dispenseIds, async (id) => {
     const dispense = await prisma.pharmacyDispense.findUnique({
       where: { id },
-      select: { id: true, company_id: true, transaction_id: true, status: true, beneficiary_id: true, gross_total: true, transaction: { select: { is_cancelled: true } }, attachments: { select: { storage_path: true } } },
+      select: { id: true, company_id: true, facility_id: true, transaction_id: true, status: true, beneficiary_id: true, gross_total: true, transaction: { select: { is_cancelled: true } }, attachments: { select: { storage_path: true } } },
     });
     if (!dispense) return "الصرف غير موجود";
     const access = await requirePharmacySession(dispense.company_id, "write");
     if ("error" in access) return access.error ?? "غير مصرح";
+    if (!(await canActOnFacilityRecord(access.session, dispense.facility_id))) return "الصرف غير موجود";
     if (!hasPermission(access.session, "delete_transaction")) return "الحذف النهائي يتطلب صلاحية حذف الحركات";
     if (dispense.status !== "CANCELLED" && !dispense.transaction.is_cancelled) return "احذف الحركة أولًا (إلغاء) ثم احذفها نهائيًا من المحذوفات";
     await prisma.$transaction(async (tx) => {

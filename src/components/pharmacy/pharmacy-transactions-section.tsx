@@ -150,7 +150,7 @@ export async function PharmacyTransactionsSection({ session, params, basePath, h
         prevHref={page > 1 ? link({ page: String(page - 1) }) : null}
         nextHref={page < totalPages ? link({ page: String(page + 1) }) : null}
         printHref={`/admin/pharmacy-services/transactions/statement?${filterQuery}`}
-        exportHref={staff && (session.is_admin || hasPermission(session, "export_data")) ? `/api/pharmacy/transactions-export?${filterQuery}` : null}
+        exportHref={(session.is_admin || hasPermission(session, "export_data")) ? `/api/pharmacy/transactions-export?${filterQuery}` : null}
         showCompany={Boolean(companies)}
         rows={rows.map((row) => {
           const cancelled = row.status === "CANCELLED" || row.transaction.is_cancelled;

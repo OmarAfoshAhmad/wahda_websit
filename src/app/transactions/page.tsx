@@ -1,6 +1,7 @@
-import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
+import { getSessionWithFreshPermissions, hasPermission, canAccessAdmin } from "@/lib/session-guard";
 import { redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
+import { facilityGroupOf } from "@/lib/facility-group";
 import { Prisma } from "@prisma/client";
 import { Shell } from "@/components/shell";
 import { getArabicSearchTerms } from "@/lib/search";
@@ -98,9 +99,11 @@ export default async function TransactionsPage({
   const PAGE_SIZE = allowedPageSizes.includes(requestedPageSize) ? requestedPageSize : 10;
   const page = Math.max(1, parseInt(pageParam ?? "1", 10) || 1);
 
+  // حساب المرفق (رئيسي أو فرع): مجموعته فقط؛ الرئيسي يفلتر بين فروعه.
+  const isFacilityAccount = !canAccessAdmin(session);
   const facilities: Array<{ id: string; name: string }> = session.is_admin
     ? await prisma.facility.findMany({ where: { deleted_at: null }, select: { id: true, name: true }, orderBy: { name: "asc" } })
-    : [{ id: session.id, name: session.name }];
+    : isFacilityAccount ? await facilityGroupOf(session) : [{ id: session.id, name: session.name }];
 
   // جلب الشركات للفلتر والـ badge
   const allCompanies = await prisma.insuranceCompany.findMany({
@@ -129,8 +132,9 @@ export default async function TransactionsPage({
 
   const rawFacilityFilter = (facility_id ?? "").trim();
   const selectedFacility = facilities.find((f) => f.id === rawFacilityFilter || f.name === rawFacilityFilter);
+  const hasBranchFilter = isFacilityAccount && facilities.length > 1;
   const resolvedFacilityId = session.is_admin ? selectedFacility?.id : session.id;
-  const facilityFilterInputValue = session.is_admin
+  const facilityFilterInputValue = session.is_admin || hasBranchFilter
     ? (selectedFacility?.name ?? rawFacilityFilter)
     : session.name;
 
@@ -197,7 +201,7 @@ export default async function TransactionsPage({
   // كل مرفق يرى حركاته فقط — المشرف يرى الكل ويمكنه الفلترة
   const where: Prisma.TransactionWhereInput = session.is_admin
     ? (resolvedFacilityId ? { facility_id: resolvedFacilityId } : {})
-    : { facility_id: session.id };
+    : isFacilityAccount ? { facility_id: { in: selectedFacility ? [selectedFacility.id] : facilities.map((f) => f.id) } } : { facility_id: session.id };
 
   if (session.is_employee) {
     // الموظف: يرى فقط حركات الكاش التي نفذها حسابه، بدون الملغاة أو حركات التصحيح.
@@ -606,14 +610,14 @@ export default async function TransactionsPage({
                 </select>
               </div>
 
-              {session.is_admin && (
+              {(session.is_admin || hasBranchFilter) && (
                 <div className="space-y-1">
                   <label htmlFor="facility_id_input" className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">المرفق</label>
                   <Input
                     id="facility_id_input"
                     name="facility_id"
                     defaultValue={facilityFilterInputValue}
-                    placeholder="كل المرافق"
+                    placeholder={hasBranchFilter ? "كل الفروع" : "كل المرافق"}
                     list="facilities-list"
                     autoComplete="off"
                   />

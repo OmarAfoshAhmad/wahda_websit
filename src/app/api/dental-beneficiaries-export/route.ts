@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   const session = await requireActiveFacilitySession();
   if (!session) return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
 
-  const canExport = session.is_admin || hasPermission(session, "export_data");
+  const canExport = canAccessAdmin(session) && (session.is_admin || hasPermission(session, "export_data"));
   if (!canExport) {
     return NextResponse.json({ error: "ممنوع" }, { status: 403 });
   }
@@ -54,9 +54,6 @@ export async function GET(request: Request) {
     },
   });
 
-  // الهاتف لموظفي الإدارة فقط؛ تصدير حساب المرفق بلا عمود هاتف.
-  const showPhone = canAccessAdmin(session);
-
   // توليد ملف Excel
   const workbook = new ExcelJS.Workbook();
   const ws = workbook.addWorksheet("المستفيدين (أسنان)", { properties: { tabColor: { argb: "FF0D9488" } } });
@@ -66,7 +63,7 @@ export async function GET(request: Request) {
     { header: "اسم المستفيد", key: "name", width: 28 },
     { header: "رقم البطاقة", key: "card", width: 18 },
     { header: "شركة التأمين", key: "company", width: 24 },
-    ...(showPhone ? [{ header: "رقم الهاتف", key: "phone", width: 16 }] : []),
+    { header: "رقم الهاتف", key: "phone", width: 16 },
     { header: "المدينة", key: "city", width: 16 },
     { header: "رقم الدفعة", key: "batch", width: 16 },
     { header: "الحالة", key: "status", width: 16 },
@@ -92,7 +89,7 @@ export async function GET(request: Request) {
       name: b.name ?? "—",
       card: b.card_number ?? "—",
       company: b.company ? `${b.company.name} (${b.company.code})` : "—",
-      ...(showPhone ? { phone: b.phone_number ?? "—" } : {}),
+      phone: b.phone_number ?? "—",
       city: b.city ?? "—",
       batch: b.batch_number ?? "—",
       status: statusMap[b.status] ?? b.status,

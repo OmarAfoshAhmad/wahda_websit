@@ -2,6 +2,7 @@
 
 import { deductBalance } from "@/app/actions/deduction";
 import prisma from "@/lib/prisma";
+import { canActOnFacilityRecord } from "@/lib/facility-group";
 import { requireActiveFacilitySession, hasPermission } from "@/lib/session-guard";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { formatCurrency, roundCurrency } from "@/lib/money";
@@ -324,10 +325,11 @@ export async function updateTransactionEntry(input: EditTransactionInput): Promi
 
   const scopedTransaction = await prisma.transaction.findUnique({
     where: { id: input.id },
-    select: { company_id: true },
+    select: { company_id: true, facility_id: true },
   });
 
   if (!scopedTransaction) return { error: "الحركة غير موجودة" };
+  if (!(await canActOnFacilityRecord(session, scopedTransaction.facility_id))) return { error: "الحركة غير موجودة" };
   if (scopedTransaction.company_id) {
     try {
       await assertCompanyAccessForSession(session, scopedTransaction.company_id);

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { hasPermission, requireActiveFacilitySession } from "@/lib/session-guard";
+import { canAccessAdmin } from "@/lib/permissions";
 import { checkRateLimit } from "@/lib/rate-limit";
 import prisma from "@/lib/prisma";
+import { facilityIdsFor } from "@/lib/facility-group";
 import { Prisma } from "@prisma/client";
 import { logger } from "@/lib/logger";
 import { getArabicSearchTerms } from "@/lib/search";
@@ -61,11 +63,13 @@ export async function GET(request: NextRequest) {
     : [];
   const selectedFacility = facilities.find((f) => f.id === rawFacilityFilter || f.name === rawFacilityFilter);
   const resolvedFacilityId = canViewAllFacilities ? selectedFacility?.id : session.id;
+  // حساب مرفق: حركات مجموعته (حسابه وفروعه) مع فلتر فرع اختياري داخلها.
+  const facilityGroupIds = canAccessAdmin(session) ? null : await facilityIdsFor(session, rawFacilityFilter);
 
   // نفس منطق الفلترة في صفحة الحركات
   const where: Prisma.TransactionWhereInput = canViewAllFacilities
     ? (resolvedFacilityId ? { facility_id: resolvedFacilityId } : {})
-    : { facility_id: session.id };
+    : { facility_id: facilityGroupIds ? { in: facilityGroupIds } : session.id };
 
   if (session.is_employee) {
     // الموظف: يرى فقط حركات الكاش التي نفذها حسابه، بدون الملغاة أو حركات التصحيح.
