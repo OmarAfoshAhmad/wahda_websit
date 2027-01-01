@@ -281,9 +281,13 @@ export async function ServiceCompanyPrintPage({
             <div key={pageIdx} className="print-page">
               {/* ترويسة كل صفحة */}
               <div className="flex items-start justify-between border-b-4 border-teal-600 pb-3 mb-4">
-                <div className="space-y-0.5">
-                  <h1 className="text-xl font-black tracking-tight text-slate-900">Waha Health Care</h1>
-                  <p className="text-[10px] text-slate-500 font-bold">منظومة إدارة مطالبات التأمين الطبي</p>
+                <div className="flex items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/waad-logo.png" alt="وعد" className="h-14 w-auto max-w-28 object-contain" />
+                  <div className="space-y-0.5">
+                    <h1 className="text-xl font-black tracking-tight text-slate-900">Waha Health Care</h1>
+                    <p className="text-[10px] text-slate-500 font-bold">منظومة إدارة مطالبات التأمين الطبي</p>
+                  </div>
                 </div>
                 <div className="text-center">
                   <h2 className="text-lg font-black text-teal-800">كشف حركات {getServiceAlias(company, cfg.code, cfg.title.replace(/^خدمات\s*/, ""))} المخصصة</h2>
