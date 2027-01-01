@@ -3,12 +3,13 @@ import prisma from "@/lib/prisma";
 import { requireActiveFacilitySession } from "@/lib/session-guard";
 import { getStartOfDayTripoli, getEndOfDayTripoli } from "@/lib/datetime";
 import { canUseFacilityReports } from "@/lib/facility-report-access";
+import { facilityIdsFor } from "@/lib/facility-group";
 import type { Session } from "@/lib/permissions";
 
 export { canUseFacilityReports };
 export const FACILITY_REPORT_PAGE_SIZE = 50;
 export class FacilityReportError extends Error {}
-export type FacilityReportAccess = { session: Session; companyIds: string[] };
+export type FacilityReportAccess = { session: Session; companyIds: string[]; facilityIds: string[] };
 export type FacilityReportFilters = { from: string; to: string; companyId: string; page: number };
 
 export async function requireFacilityReportAccess(): Promise<FacilityReportAccess | null> {
@@ -18,7 +19,7 @@ export async function requireFacilityReportAccess(): Promise<FacilityReportAcces
     where: { code: "JMR", deleted_at: null },
     select: { id: true },
   });
-  return customs ? { session, companyIds: [customs.id] } : null;
+  return customs ? { session, companyIds: [customs.id], facilityIds: await facilityIdsFor(session) } : null;
 }
 
 export function parseFacilityReportFilters(input: { from?: string; to?: string; company?: string; page?: string }, now = new Date()): FacilityReportFilters {
@@ -42,7 +43,7 @@ export function parseFacilityReportFilters(input: { from?: string; to?: string; 
 export function buildFacilityReportWhere(access: FacilityReportAccess, filters: FacilityReportFilters): Prisma.TransactionWhereInput {
   if (filters.companyId && !access.companyIds.includes(filters.companyId)) throw new FacilityReportError("لا تملك صلاحية الوصول إلى الشركة المطلوبة");
   return {
-    facility_id: access.session.id,
+    facility_id: { in: access.facilityIds },
     is_cancelled: false,
     type: { notIn: ["CANCELLATION", "SETTLEMENT"] },
     company_id: filters.companyId || { in: access.companyIds },
