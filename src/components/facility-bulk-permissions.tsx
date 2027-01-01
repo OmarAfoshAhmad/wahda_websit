@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, Loader2, ShieldCheck, ShieldMinus } from "lucide-react";
 import { bulkUpdateFacilityPermission } from "@/app/actions/facility";
 import { FACILITY_TYPES, getFacilityTypeLabel, type FacilityType } from "@/lib/facility-type";
-import { PERMISSION_DEFINITIONS, getAllowedPermissionKeysForRole, type PermissionKey } from "@/lib/permission-catalog";
+import Link from "next/link";
+import { FACILITY_SENSITIVE_KEYS, PERMISSION_DEFINITIONS, getAllowedPermissionKeysForRole, type PermissionKey } from "@/lib/permission-catalog";
 
 const FACILITY_PERMISSION_OPTIONS = PERMISSION_DEFINITIONS.filter((item) => getAllowedPermissionKeysForRole("FACILITY").includes(item.key));
 import { Button } from "@/components/ui";
@@ -24,6 +25,9 @@ export function FacilityBulkPermissions() {
     const verb = operation === "GRANT" ? "منح" : "سحب";
     const targetLabel = facilityType === "ALL" ? "كل أنواع المرافق" : getFacilityTypeLabel(facilityType);
     if (!window.confirm(`${verb} صلاحية «${label}» ${operation === "GRANT" ? "لجميع" : "من جميع"} مرافق «${targetLabel}»؟`)) return;
+    // صلاحية مالية حساسة تُمنح جماعيًا: تأكيد مكتوب، فالأصل أن تُمنح لمرفق بمرفق بعد مراجعته.
+    if (operation === "GRANT" && (FACILITY_SENSITIVE_KEYS as ReadonlyArray<string>).includes(permission)
+      && window.prompt(`تنبيه: «${label}» صلاحية مالية حساسة، ومنحها جماعيًا يشمل كل مرافق «${targetLabel}» وفروعها. اكتب «تأكيد» للمتابعة.`)?.trim() !== "تأكيد") return;
     setMessage(null);
     setError(null);
     startTransition(async () => {
@@ -46,7 +50,7 @@ export function FacilityBulkPermissions() {
         <ChevronDown className={`h-5 w-5 shrink-0 text-slate-500 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && <div className="border-t border-slate-200 bg-blue-50/50 p-4 dark:border-slate-700 dark:bg-blue-950/20">
-      <p className="text-xs text-slate-600 dark:text-slate-400">تطبق على المرافق الصحية النشطة فقط، ولا تشمل المشرفين أو المديرين أو الموظفين.</p>
+      <p className="text-xs text-slate-600 dark:text-slate-400">تطبق على المرافق الصحية النشطة فقط، ولا تشمل المشرفين أو المديرين أو الموظفين. لمعرفة الممنوح بالخطأ: <Link href="/admin/facilities/permissions-audit" className="font-bold text-primary underline">تدقيق صلاحيات المرافق</Link>.</p>
       <div className="mt-3 grid gap-2 md:grid-cols-[220px_1fr_auto_auto]">
         <select value={facilityType} onChange={(event) => setFacilityType(event.target.value as FacilityType | "ALL")} className="h-10 rounded-md border bg-white px-3 text-sm dark:bg-slate-900">
           <option value="ALL">كل أنواع المرافق</option>

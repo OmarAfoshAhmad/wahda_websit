@@ -142,23 +142,20 @@ const EMPLOYEE_ALLOWED_PERMISSION_KEYS = [
   "manual_pharmacy_dispense",
 ] as const satisfies ReadonlyArray<PermissionKey>;
 
+/**
+ * قوائم المستفيدين (كل صلاحيات «عرض المستفيدين») للإدارة فقط: المرفق يبحث برقم البطاقة ويخصم ولا يتصفح القوائم.
+ */
 const FACILITY_ALLOWED_PERMISSION_KEYS = [
   "view_dashboard",
   "view_transactions",
   "view_customs_facility_reports",
-  "view_beneficiaries",
-  "view_dental_beneficiaries",
   "deduct_balance",
   "dental_services",
   "optics_services",
-  "view_optics_beneficiaries",
   "physiotherapy_services",
-  "view_physiotherapy_beneficiaries",
   "equestrian_services",
-  "view_equestrian_beneficiaries",
   "pharmacy_services",
   "cancel_pharmacy_dispense_item",
-  "view_pharmacy_beneficiaries",
   "manage_facility_staff",
   // حساسة: لا تُمنح افتراضيًا. تعمل ضمن مجموعة المرفق (حسابه وفروعه) فقط.
   "export_data",
@@ -167,11 +164,15 @@ const FACILITY_ALLOWED_PERMISSION_KEYS = [
   "delete_transaction",
 ] as const satisfies ReadonlyArray<PermissionKey>;
 
+/** خاص بالمرفق وحده: لا يظهر في صلاحيات المدير ولا الموظف (تقارير الجمارك، وإدارة فروع المرفق). */
+const FACILITY_ONLY_PERMISSION_KEYS: ReadonlyArray<PermissionKey> = ["view_customs_facility_reports", "manage_facility_staff"];
+const MANAGER_ALLOWED_PERMISSION_KEYS = PERMISSION_KEYS.filter((key) => !FACILITY_ONLY_PERMISSION_KEYS.includes(key));
+
 const ROLE_ALLOWED_PERMISSION_KEYS: Record<PermissionPolicyRole, ReadonlyArray<PermissionKey>> = {
   ADMIN: PERMISSION_KEYS,
   SUPER_ADMIN: PERMISSION_KEYS,
-  COMPANY_ADMIN: PERMISSION_KEYS,
-  MANAGER: PERMISSION_KEYS,
+  COMPANY_ADMIN: MANAGER_ALLOWED_PERMISSION_KEYS,
+  MANAGER: MANAGER_ALLOWED_PERMISSION_KEYS,
   EMPLOYEE: EMPLOYEE_ALLOWED_PERMISSION_KEYS,
   FACILITY: FACILITY_ALLOWED_PERMISSION_KEYS,
 };
@@ -253,6 +254,14 @@ const FACILITY_SERVICE_DEFAULT_KEYS: Record<string, ReadonlyArray<PermissionKey>
   EQUESTRIAN: ["equestrian_services"],
   PHARMACY: ["pharmacy_services"],
 };
+
+/** مفاتيح الخدمات الخمس، والحساسة التي لا تُمنح افتراضيًا (تستعملها شاشة التدقيق والمنح الجماعي). */
+export const FACILITY_SERVICE_KEYS = ["dental_services", "optics_services", "physiotherapy_services", "equestrian_services", "pharmacy_services"] as const satisfies ReadonlyArray<PermissionKey>;
+export const FACILITY_SENSITIVE_KEYS = ["export_data", "cancel_transactions", "edit_transaction", "delete_transaction"] as const satisfies ReadonlyArray<PermissionKey>;
+
+export function getFacilityTypeServiceKeys(facilityType?: string | null): ReadonlyArray<PermissionKey> {
+  return FACILITY_SERVICE_DEFAULT_KEYS[typeof facilityType === "string" ? facilityType.trim().toUpperCase() : ""] ?? [];
+}
 
 export function getDefaultFacilityPermissions(facilityType?: string | null): ManagerPermissions {
   const type = typeof facilityType === "string" ? facilityType.trim().toUpperCase() : "";
