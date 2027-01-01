@@ -22,6 +22,7 @@ import {
   MAINTENANCE_NAV, 
   EMPLOYEE_HOME_NAV,
   FACILITY_REPORTS_NAV,
+  FACILITY_STAFF_NAV,
   DENTAL_NAV,
   OPTICS_NAV,
   PHYSIOTHERAPY_NAV,
@@ -144,6 +145,7 @@ export function Shell({
     return [
       ...filteredBaseNav,
       ...(canUseFacilityReports(session) ? [FACILITY_REPORTS_NAV] : []),
+      ...(hasPermission(session, "manage_facility_staff") && !session.parent_facility_id ? [FACILITY_STAFF_NAV] : []),
       ...(showDentalTab ? [DENTAL_NAV] : []),
       ...(showOpticsTab ? [OPTICS_NAV] : []),
       ...(showPhysiotherapyTab ? [PHYSIOTHERAPY_NAV] : []),

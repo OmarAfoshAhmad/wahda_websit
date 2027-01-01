@@ -5,6 +5,29 @@ import { type Session, type ManagerPermissions, type ScopedAccountRole, type Use
 import { normalizeManagerPermissionsForRole, resolvePermissionRole } from "./permission-catalog";
 
 /**
+ * سقف صلاحيات الحساب الفرعي: صلاحيته الفعلية = ما منحه له مديره ∩ ما يملكه مديره الآن.
+ * فإن سُحبت صلاحية من المدير سقطت عن فروعه فورًا، وإن حُذف المدير أو أُوقف سقطت الصلاحيات كلها.
+ * ولا يملك الحساب الفرعي إدارة الحسابات أبدًا (لا تداخل: الفرع لا ينشئ فروعًا).
+ */
+export async function applyParentFacilityCeiling(
+  permissions: ManagerPermissions,
+  parentFacilityId: string | null | undefined,
+): Promise<ManagerPermissions> {
+  if (!parentFacilityId) return permissions;
+  const parent = await prisma.facility.findFirst({
+    where: { id: parentFacilityId, deleted_at: null },
+    select: { manager_permissions: true },
+  });
+  const ceiling = parent ? normalizeManagerPermissionsForRole("FACILITY", parent.manager_permissions) : null;
+  const result = { ...permissions } as ManagerPermissions;
+  for (const key of Object.keys(result) as Array<keyof ManagerPermissions>) {
+    result[key] = Boolean(ceiling && ceiling[key] && permissions[key]);
+  }
+  result.manage_facility_staff = false;
+  return result;
+}
+
+/**
  * يسترجع الجلسة الحالية ويتحقق من أن المرفق لم يُحذف ناعماً.
  * يُستخدم في Server Actions التي تُجري عمليات كتابة حساسة (خصم، استيراد...).
  *
@@ -25,6 +48,7 @@ export async function requireActiveFacilitySession(): Promise<Session | null> {
       role_v2: true,
       facility_type: true,
       manager_permissions: true,
+      parent_facility_id: true,
       must_change_password: true,
       name: true
     },
@@ -48,11 +72,14 @@ export async function requireActiveFacilitySession(): Promise<Session | null> {
   const isAdmin = role === "SUPER_ADMIN" || (!roleV2 && role === "ADMIN");
   const isManager = role === "COMPANY_ADMIN" || role === "MANAGER";
   const isEmployee = role === "EMPLOYEE";
-  const managerPermissions = normalizeManagerPermissionsForRole(role, dbRecord.manager_permissions);
+  const managerPermissions = role === "FACILITY"
+    ? await applyParentFacilityCeiling(normalizeManagerPermissionsForRole(role, dbRecord.manager_permissions), dbRecord.parent_facility_id)
+    : normalizeManagerPermissionsForRole(role, dbRecord.manager_permissions);
 
   return {
     ...session,
     id: session.id,
+    parent_facility_id: dbRecord.parent_facility_id,
     name: dbRecord.name,
     role,
     role_v2: roleV2,
@@ -77,6 +104,7 @@ export async function getSessionWithFreshPermissions(): Promise<Session | null> 
     role_v2: ScopedAccountRole | null;
     facility_type: string | null;
     manager_permissions: unknown;
+    parent_facility_id: string | null;
     must_change_password: boolean;
     name: string;
     deleted_at: Date | null;
@@ -96,6 +124,7 @@ export async function getSessionWithFreshPermissions(): Promise<Session | null> 
         role_v2: true,
         facility_type: true,
         manager_permissions: true,
+        parent_facility_id: true,
         must_change_password: true,
         name: true,
         deleted_at: true
@@ -125,11 +154,14 @@ export async function getSessionWithFreshPermissions(): Promise<Session | null> 
   const isAdmin = role === "SUPER_ADMIN" || (!roleV2 && role === "ADMIN");
   const isManager = role === "COMPANY_ADMIN" || role === "MANAGER";
   const isEmployee = role === "EMPLOYEE";
-  const managerPermissions = normalizeManagerPermissionsForRole(role, dbRecord.manager_permissions);
+  const managerPermissions = role === "FACILITY"
+    ? await applyParentFacilityCeiling(normalizeManagerPermissionsForRole(role, dbRecord.manager_permissions), dbRecord.parent_facility_id)
+    : normalizeManagerPermissionsForRole(role, dbRecord.manager_permissions);
 
   return {
     ...session,
     id: session.id,
+    parent_facility_id: dbRecord.parent_facility_id,
     name: dbRecord.name,
     role,
     role_v2: roleV2,

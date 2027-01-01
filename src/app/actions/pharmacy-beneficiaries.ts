@@ -109,7 +109,7 @@ export async function setBeneficiaryChemicalFacility(beneficiaryId: string, faci
   try { await assertCompanyAccessForSession(session, target.company_id); }
   catch { return { error: "لا تملك صلاحية الوصول إلى هذه الشركة" }; }
   if (facilityId !== null) {
-    const pharmacy = await prisma.facility.findFirst({ where: { id: facilityId, deleted_at: null, facility_type: "PHARMACY" }, select: { id: true } });
+    const pharmacy = await prisma.facility.findFirst({ where: { id: facilityId, deleted_at: null, facility_type: "PHARMACY", parent_facility_id: null }, select: { id: true } });
     if (!pharmacy) return { error: "الصيدلية غير موجودة" };
   }
   if (target.chemical_facility_id === facilityId) return { success: true, facilityId };
@@ -224,7 +224,7 @@ export async function getPharmacyBeneficiaryDetails(beneficiaryId: string) {
     canDeleteChronic: hasPermission(access.session, "delete_pharmacy_chronic"),
     canManualDispense: hasPermission(access.session, "manual_pharmacy_dispense"),
     canManageChemical: hasPermission(access.session, "edit_beneficiary"),
-    pharmacies: await prisma.facility.findMany({ where: { deleted_at: null, facility_type: "PHARMACY" }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    pharmacies: await prisma.facility.findMany({ where: { deleted_at: null, facility_type: "PHARMACY", parent_facility_id: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
     chronicIntervalDays: summary.chronicIntervalDays,
     chronic: chronic.map((drug) => ({ id: drug.id, name: drug.drug_name, notes: drug.notes, lastAt: drug.last_dispensed_at, lastFacility: drug.last_facility_name, manualAt: drug.manual_at, manualFacility: drug.manual_facility, eligible: drug.eligible, nextAt: drug.next_eligible_at })),
     inactive: inactive.map((link) => ({ id: link.id, name: link.drug.name, notes: link.notes, stoppedAt: link.updated_at.toISOString() })),
@@ -373,7 +373,7 @@ export async function listFacilityNameSuggestions(companyId: string) {
   const access = await requireStaff(companyId, "read");
   if ("error" in access) return [];
   const [facilities, typed] = await Promise.all([
-    prisma.facility.findMany({ where: { deleted_at: null, facility_type: "PHARMACY", is_admin: false, is_manager: false, is_employee: false }, orderBy: { name: "asc" }, select: { name: true } }),
+    prisma.facility.findMany({ where: { deleted_at: null, facility_type: "PHARMACY", parent_facility_id: null, is_admin: false, is_manager: false, is_employee: false }, orderBy: { name: "asc" }, select: { name: true } }),
     prisma.beneficiaryChronicDrug.findMany({ where: { imported_last_facility: { not: null }, beneficiary: { company_id: companyId } }, distinct: ["imported_last_facility"], take: 200, select: { imported_last_facility: true } }),
   ]);
   return [...new Set([...facilities.map((item) => item.name), ...typed.map((item) => item.imported_last_facility!)])];

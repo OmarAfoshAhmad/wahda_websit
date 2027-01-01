@@ -62,9 +62,12 @@ model Facility {
   role                           String                       @default("FACILITY")
   role_v2                        AccountRole?
   parent_manager_id              String?
+  parent_facility_id             String?
   created_by_id                  String?
   transactions                   Transaction[]
   parent_manager                 Facility?                    @relation("ManagerEmployees", fields: [parent_manager_id], references: [id], onDelete: SetNull)
+  parent_facility                Facility?                    @relation("FacilityStaff", fields: [parent_facility_id], references: [id], onDelete: SetNull)
+  staff_accounts                 Facility[]                   @relation("FacilityStaff")
   employees                      Facility[]                   @relation("ManagerEmployees")
   created_by                     Facility?                    @relation("AccountCreator", fields: [created_by_id], references: [id], onDelete: SetNull)
   created_accounts               Facility[]                   @relation("AccountCreator")
@@ -88,6 +91,7 @@ model Facility {
   @@index([role])
   @@index([role_v2])
   @@index([parent_manager_id, deleted_at])
+  @@index([parent_facility_id, deleted_at])
   @@index([created_by_id])
 }
 

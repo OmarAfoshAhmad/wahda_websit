@@ -57,6 +57,7 @@ export const PERMISSION_DEFINITIONS: ReadonlyArray<PermissionDefinition> = [
   { key: "cash_claim", label: "إمكانية الكاش العائلي", group: "operations" },
 
   { key: "manage_users", label: "إدارة الحسابات (إنشاء، تعديل، حذف، صلاحيات)", group: "admin" },
+  { key: "manage_facility_staff", label: "إدارة حسابات المرفق (فروع وموظفون وصلاحياتهم)", group: "facilities" },
   { key: "manage_companies", label: "إدارة شركات التأمين والسياسات", group: "companies" },
   { key: "dental_services", label: "صلاحية خدمات الأسنان (خصم، حركات، كشف)", group: "dental" },
   { key: "optics_services", label: "صلاحية خدمات البصريات (خصم، حركات، كشف)", group: "optics" },
@@ -158,6 +159,7 @@ const FACILITY_ALLOWED_PERMISSION_KEYS = [
   "pharmacy_services",
   "cancel_pharmacy_dispense_item",
   "view_pharmacy_beneficiaries",
+  "manage_facility_staff",
 ] as const satisfies ReadonlyArray<PermissionKey>;
 
 const ROLE_ALLOWED_PERMISSION_KEYS: Record<PermissionPolicyRole, ReadonlyArray<PermissionKey>> = {

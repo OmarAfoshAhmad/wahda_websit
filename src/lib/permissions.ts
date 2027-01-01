@@ -28,6 +28,7 @@ export type ManagerPermissions = {
   manage_card_numbering: boolean;
   migrate_card_numbering: boolean;
   manage_users: boolean;
+  manage_facility_staff: boolean; // إنشاء حسابات فرعية (فروع/موظفون) للمرفق وإدارة صلاحياتها
   manage_companies: boolean; // SEC-05 FIX: صلاحية إدارة شركات التأمين وسياساتها
   dental_services: boolean; // صلاحية خدمات الأسنان
   optics_services: boolean; // صلاحية خدمات البصريات
@@ -61,6 +62,7 @@ export interface Session {
   is_employee: boolean;
   manager_permissions: ManagerPermissions | null;
   must_change_password: boolean;
+  parent_facility_id?: string | null; // حساب فرعي يتبع مرفقًا رئيسيًا
   facility_type?: "HOSPITAL" | "PHARMACY" | "DENTAL" | "OPTICS" | "PHYSIOTHERAPY" | "EQUESTRIAN";
   expires?: Date;
 }

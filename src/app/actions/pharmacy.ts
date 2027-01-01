@@ -291,7 +291,7 @@ export async function createPharmacyPrescription(input: {
     const beneficiary = await tx.beneficiary.findFirst({ where: { id: input.beneficiaryId, company_id: input.companyId, deleted_at: null, status: { not: "SUSPENDED" } }, select: { id: true, chemical_enabled: true, chemical_facility_id: true } });
     if (!beneficiary) return { error: "المستفيد موقوف أو لا يتبع الشركة المختارة" };
     if (input.category === "CHEMICAL" && !beneficiary.chemical_enabled) return { error: "الكيميائي موقوف لهذا المستفيد" };
-    if (input.category === "CHEMICAL" && !isChemicalAllowedForFacility(beneficiary, session.id)) return { error: CHEMICAL_FACILITY_MESSAGE };
+    if (input.category === "CHEMICAL" && !isChemicalAllowedForFacility(beneficiary, session.parent_facility_id ?? session.id)) return { error: CHEMICAL_FACILITY_MESSAGE };
 
     const today = getTripoliDayWindow(new Date());
     const todayCount = await tx.pharmacyPrescription.count({
@@ -480,7 +480,7 @@ async function recordPharmacyDispense(tx: Tx, input: {
   if (input.category === "CHEMICAL") {
     const beneficiary = await tx.beneficiary.findFirst({ where: { id: input.beneficiaryId, company_id: input.companyId, deleted_at: null }, select: { chemical_enabled: true, chemical_facility_id: true } });
     if (!beneficiary?.chemical_enabled) throw new PharmacyRuleError("الكيميائي موقوف لهذا المستفيد");
-    if (!isChemicalAllowedForFacility(beneficiary, facilityId)) throw new PharmacyRuleError(CHEMICAL_FACILITY_MESSAGE);
+    if (!isChemicalAllowedForFacility(beneficiary, input.facilityId ?? input.session.parent_facility_id ?? input.session.id)) throw new PharmacyRuleError(CHEMICAL_FACILITY_MESSAGE);
   }
   const policy = await loadPharmacyPolicy(tx, input.companyId);
   if (!policy?.pharmacy_config) throw new PharmacyRuleError("سياسة الصيدلية غير مهيأة");
