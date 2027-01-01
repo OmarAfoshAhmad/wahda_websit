@@ -13,6 +13,7 @@ import {
   uploadPharmacyPrescriptionAttachment,
 } from "@/app/actions/pharmacy";
 import { Button, Card, Input } from "@/components/ui";
+import { PolicyStatusBanner, type PolicyStatusView } from "@/components/policy-status-banner";
 import { ACCEPTED_FILES, prepareFile } from "@/lib/pharmacy/client-files";
 import { CameraButton } from "@/components/pharmacy/camera-capture";
 import { formatDateTripoli } from "@/lib/datetime";
@@ -71,6 +72,7 @@ type ChronicDrug = {
 };
 
 type WorkspaceBeneficiary = SearchItem & {
+  policy_status?: PolicyStatusView;
   chemical_enabled: boolean;
   birth_date: string | null;
   company: { id: string; name: string } | null;
@@ -193,6 +195,7 @@ export function PharmacyDeductionWorkspace({
   const usageFor = (value: CategoryValue) => workspace?.usage?.categories.find((item) => item.category === value);
   const chronicLinked = (beneficiary?.chronic_drugs.length ?? 0) > 0;
   const tabDisabledReason = (value: CategoryValue) => {
+    if (beneficiary?.policy_status?.blocked) return "الوثيقة مغلقة أو منتهية — لا يمكن إجراء صرف جديد";
     if (value === "CHEMICAL" && !beneficiary?.chemical_enabled) return "الكيميائي موقوف لهذا المستفيد";
     if (!enabledCategories.includes(value)) return "غير مفعل في سياسة الشركة";
     if (value === "CHRONIC" && beneficiary && !chronicLinked) return "لا توجد أدوية مزمنة مرتبطة بالمستفيد";
@@ -242,6 +245,8 @@ export function PharmacyDeductionWorkspace({
             {beneficiary.phone_number !== undefined && <span className="flex items-center gap-1 text-sm text-slate-600 dark:text-slate-300"><Phone className="h-3.5 w-3.5" aria-hidden /> <span dir="ltr">{beneficiary.phone_number || "غير مسجل"}</span></span>}
             <span className="text-sm text-slate-600 dark:text-slate-300">المرفق المنفذ: <strong>{currentFacility.name}</strong></span>
           </Card>
+
+          <PolicyStatusBanner status={beneficiary.policy_status} />
 
           {notice && (
             <div role={notice.type === "error" ? "alert" : "status"} className={`flex items-start gap-2 rounded-md border p-3 text-sm font-bold ${notice.type === "error" ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300" : "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300"}`}>

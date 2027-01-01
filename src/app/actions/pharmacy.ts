@@ -7,6 +7,7 @@ import type { PharmacyAttachmentKind } from "@prisma/client";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { canActOnFacilityRecord } from "@/lib/facility-group";
+import { getPolicyStatus } from "@/lib/policy-status";
 import { orderByIds, rankBeneficiaryIds } from "@/lib/beneficiary-search";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
 import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
@@ -179,6 +180,7 @@ export async function getPharmacyBeneficiaryWorkspace(companyId: string, benefic
     beneficiary: {
       ...beneficiary,
       phone_number: staff ? beneficiary.phone_number : undefined,
+      policy_status: await getPolicyStatus(session, companyId),
       birth_date: beneficiary.birth_date?.toISOString() ?? null,
       pharmacy_dispenses: beneficiary.pharmacy_dispenses.map((dispense) => {
         // سجل الصرف بجانب نافذة الصرف: البنود و«تم الصرف» فقط، بلا أسعار ولا إجماليات؛ الإدارة ترى المبالغ.
