@@ -54,15 +54,19 @@ export default async function EquestrianCompanyPage({
   // تحديد التبويب الفعال والتحقق من الصلاحيات
   const canDeduct = session.is_admin || session.role === "FACILITY" || hasPermission(session, "deduct_balance");
   const canViewBeneficiaries = session.is_admin || hasPermission(session, "view_equestrian_beneficiaries");
-  const validTabs = ["transactions"];
+  // حساب فرعي بلا صلاحية الحركات لا يرى تبويبها (الموظف يخصم فقط)
+  const canViewTransactions = !session.parent_facility_id || hasPermission(session, "view_transactions");
+  const validTabs: string[] = [];
+  if (canViewTransactions) validTabs.push("transactions");
   if (canDeduct) validTabs.push("deduct");
   if (canViewBeneficiaries) validTabs.push("beneficiaries");
+  const defaultTab = canDeduct ? "deduct" : canViewTransactions ? "transactions" : "beneficiaries";
 
   const { companyId } = await params;
   const sp = await searchParams;
-  let activeTab = sp.tab || (canDeduct ? "deduct" : "transactions");
+  let activeTab = sp.tab || defaultTab;
   if (!validTabs.includes(activeTab)) {
-    activeTab = canDeduct ? "deduct" : "transactions";
+    activeTab = defaultTab;
   }
   const searchQuery = (sp.q ?? "").trim();
   const page = Math.max(1, parseInt(sp.page ?? "1") || 1);
@@ -519,21 +523,23 @@ export default async function EquestrianCompanyPage({
                         إجراء الخصم
                       </Link>
                     )}
-                    <Link
-                      href={`/admin/equestrian-services/${companyId}?tab=transactions`}
-                      className={`px-4 py-2 rounded-md text-sm font-bold transition-colors ${
-                        activeTab === "transactions"
-                          ? "bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-400 shadow-sm border border-slate-200 dark:border-slate-700"
-                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <span>آخر الحركات</span>
-                        <span className="text-[10px] font-black bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-400 px-1.5 py-0.5 rounded-full">
-                          {totalCount}
-                        </span>
-                      </div>
-                    </Link>
+                    {canViewTransactions && (
+                      <Link
+                        href={`/admin/equestrian-services/${companyId}?tab=transactions`}
+                        className={`px-4 py-2 rounded-md text-sm font-bold transition-colors ${
+                          activeTab === "transactions"
+                            ? "bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-400 shadow-sm border border-slate-200 dark:border-slate-700"
+                            : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span>آخر الحركات</span>
+                          <span className="text-[10px] font-black bg-teal-100 dark:bg-teal-900/30 text-teal-700 dark:text-teal-400 px-1.5 py-0.5 rounded-full">
+                            {totalCount}
+                          </span>
+                        </div>
+                      </Link>
+                    )}
                     {canViewBeneficiaries && (
                       <Link
                         href={`/admin/equestrian-services/${companyId}?tab=beneficiaries`}

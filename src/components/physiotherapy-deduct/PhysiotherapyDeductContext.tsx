@@ -326,8 +326,7 @@ export function PhysiotherapyDeductProvider({
         toast.success(`تم تسجيل خصم بقيمة ${amountNum.toLocaleString("ar-LY")} جلسة بنجاح!`);
         
         setYearlyConsumed((prev) => prev + amountNum);
-        setAmount("");
-        setTimeout(() => setSuccess(null), 5000);
+        setTimeout(() => { setSuccess(null); setAmount(""); }, 5000);
       }
     } catch {
       setDeducting(false);

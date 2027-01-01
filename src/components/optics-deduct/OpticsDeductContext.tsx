@@ -337,8 +337,7 @@ export function OpticsDeductProvider({
           : Math.min(originalCompanyShare, remaining);
           
         setYearlyConsumed((prev) => prev + addedCompanyShare);
-        setAmount("");
-        setTimeout(() => setSuccess(null), 5000);
+        setTimeout(() => { setSuccess(null); setAmount(""); }, 5000);
       }
     } catch {
       setDeducting(false);

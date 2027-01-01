@@ -375,8 +375,7 @@ export function EquestrianDeductProvider({
           ...prev,
           [selectedCategory]: (prev[selectedCategory] ?? 0) + addedCompanyShare,
         }));
-        setAmount("");
-        setTimeout(() => setSuccess(null), 5000);
+        setTimeout(() => { setSuccess(null); setAmount(""); }, 5000);
       }
     } catch {
       setDeducting(false);
