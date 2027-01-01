@@ -85,21 +85,6 @@ export async function createBeneficiary(data: {
 
       await utils.ensureCardNumberAvailability(tx, normalizedCardNumber);
 
-      if (parsedBirthDate) {
-        const existingPerson = await tx.beneficiary.findFirst({
-          where: {
-            deleted_at: null,
-            name: { equals: normalizedName, mode: "insensitive" },
-            birth_date: parsedBirthDate,
-          },
-          select: { id: true, card_number: true },
-        });
-
-        if (existingPerson) {
-          throw new Error("PERSON_EXISTS");
-        }
-      }
-
       let beneficiaryCompanyId: string | null = null;
       let effectiveBalance = initialBalance;
       const inferredCompany = requestedCompanyId ? null : matchCompanyByCardNumber(
@@ -123,6 +108,23 @@ export async function createBeneficiary(data: {
         beneficiaryCompanyId = targetCompany.id;
         if (targetCompany.general_ceiling !== null) {
           effectiveBalance = Number(targetCompany.general_ceiling);
+        }
+      }
+
+      if (parsedBirthDate) {
+        // الفرادة داخل الشركة نفسها فقط؛ الشخص نفسه قد يكون في شركة أخرى.
+        const existingPerson = await tx.beneficiary.findFirst({
+          where: {
+            deleted_at: null,
+            name: { equals: normalizedName, mode: "insensitive" },
+            birth_date: parsedBirthDate,
+            company_id: beneficiaryCompanyId,
+          },
+          select: { id: true, card_number: true },
+        });
+
+        if (existingPerson) {
+          throw new Error("PERSON_EXISTS");
         }
       }
 
@@ -219,6 +221,7 @@ export async function updateBeneficiary(data: {
         },
         select: {
           name: true,
+          company_id: true,
           card_number: true,
           birth_date: true,
           status: true,
@@ -251,6 +254,7 @@ export async function updateBeneficiary(data: {
             deleted_at: null,
             name: { equals: normalizedName, mode: "insensitive" },
             birth_date: parsedBirthDate,
+            company_id: oldRecord.company_id,
           },
           select: { id: true, card_number: true },
         });
@@ -397,7 +401,7 @@ export async function restoreBeneficiary(id: string) {
   try {
     const beneficiary = await prisma.beneficiary.findUnique({
       where: { id },
-      select: { id: true, card_number: true, name: true, birth_date: true, deleted_at: true },
+      select: { id: true, card_number: true, name: true, birth_date: true, deleted_at: true, company_id: true },
     });
 
     if (!beneficiary || beneficiary.deleted_at === null) {
@@ -414,6 +418,7 @@ export async function restoreBeneficiary(id: string) {
           deleted_at: null,
           name: { equals: normalizePersonName(beneficiary.name), mode: "insensitive" },
           birth_date: beneficiary.birth_date,
+          company_id: beneficiary.company_id,
         },
         select: { id: true },
       });

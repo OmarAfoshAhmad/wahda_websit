@@ -712,7 +712,7 @@ export async function processRestoreJob(jobId: string, username: string) {
 
       await prisma.$executeRawUnsafe(`
         CREATE UNIQUE INDEX IF NOT EXISTS "Beneficiary_person_active_unique_key"
-        ON "Beneficiary" (UPPER(REGEXP_REPLACE(BTRIM(name), '\\s+', ' ', 'g')), birth_date)
+        ON "Beneficiary" (UPPER(REGEXP_REPLACE(BTRIM(name), '\\s+', ' ', 'g')), birth_date, COALESCE(company_id, ''))
         WHERE deleted_at IS NULL AND birth_date IS NOT NULL;
       `).catch(err => {
         logger.error("Failed to re-create person active unique key", { error: String(err) });
