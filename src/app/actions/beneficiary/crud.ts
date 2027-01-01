@@ -74,6 +74,7 @@ export async function createBeneficiary(data: {
   const normalizedCardNumber = utils.normalizeCardNumber(payload.card_number);
   const normalizedName = normalizePersonName(payload.name);
   const parsedBirthDate = utils.parseBirthDate(payload.birth_date);
+  const birthYearOnly = !!parsedBirthDate && utils.isBirthYearOnly(payload.birth_date);
   const requestedCompanyId = payload.company_id?.trim() || undefined;
   const initialBalance = await getCurrentInitialBalance();
 
@@ -130,6 +131,7 @@ export async function createBeneficiary(data: {
           name: normalizedName,
           card_number: normalizedCardNumber,
           birth_date: parsedBirthDate,
+          birth_year_only: birthYearOnly,
           ...(beneficiaryCompanyId ? { company_id: beneficiaryCompanyId } : {}),
           total_balance: effectiveBalance,
           remaining_balance: effectiveBalance,
@@ -197,6 +199,7 @@ export async function updateBeneficiary(data: {
   const normalizedCardNumber = utils.normalizeCardNumber(payload.card_number);
   const normalizedName = normalizePersonName(payload.name);
   const parsedBirthDate = utils.parseBirthDate(payload.birth_date);
+  const birthYearOnly = !!parsedBirthDate && utils.isBirthYearOnly(payload.birth_date);
 
   const changesFinancialFields = payload.total_balance !== undefined || payload.remaining_balance !== undefined || payload.custom_ceilings !== undefined;
   if (changesFinancialFields && !hasPermission(session, "manage_companies")) {
@@ -268,6 +271,7 @@ export async function updateBeneficiary(data: {
           name: normalizedName,
           card_number: normalizedCardNumber,
           birth_date: parsedBirthDate,
+          birth_year_only: birthYearOnly,
           status: nextStatus,
           is_legacy_card: payload.is_legacy_card,
           completed_via: nextStatus === "FINISHED" ? (oldRecord.completed_via ?? "MANUAL") : null,

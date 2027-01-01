@@ -155,6 +155,7 @@ model Beneficiary {
   status_changed_at            DateTime?
   created_at                   DateTime                 @default(now())
   birth_date                   DateTime?
+  birth_year_only              Boolean                  @default(false)
   deleted_at                   DateTime?
   failed_attempts              Int                      @default(0)
   locked_until                 DateTime?

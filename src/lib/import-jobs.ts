@@ -37,6 +37,7 @@ type NormalizedImportRow = {
   card_number: string;
   name: string;
   birth_date: Date | null;
+  birth_year_only?: boolean;
   status: "ACTIVE" | "SUSPENDED" | null;
 };
 
@@ -193,8 +194,23 @@ function toJsonValue(value: unknown) {
 const EXCEL_SERIAL_MIN = 1;
 const EXCEL_SERIAL_MAX = 2958465;
 
+/** خلية ميلاد تحتوي سنة فقط (مثل 1985): رقم أو نص من 4 خانات بين 1900 و2100. */
+export function parseImportBirthYear(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isInteger(value) && value >= 1900 && value <= 2100 ? value : null;
+  }
+  if (typeof value !== "string") return null;
+  const str = value.trim();
+  if (!/^\d{4}$/.test(str)) return null;
+  const year = Number(str);
+  return year >= 1900 && year <= 2100 ? year : null;
+}
+
 export function parseImportBirthDate(value: unknown): Date | null {
   if (value == null || value === "") return null;
+
+  const yearOnly = parseImportBirthYear(value);
+  if (yearOnly !== null) return new Date(Date.UTC(yearOnly, 0, 1));
 
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : normalizeDateOnly(value);
@@ -321,6 +337,7 @@ function normalizeImportRow(row: unknown): { data?: NormalizedImportRow; error?:
       card_number: cardNumber,
       name,
       birth_date: birthDate,
+      birth_year_only: !!birthDate && parseImportBirthYear(birthDateValue) !== null,
       status: parsedStatus,
     },
   };
@@ -868,6 +885,7 @@ export async function processImportJob(jobId: string, username: string) {
               card_number: row.data.card_number,
               name: row.data.name,
               birth_date: row.data.birth_date,
+              birth_year_only: !!row.data.birth_year_only,
               total_balance: balance,
               remaining_balance: balance,
               status: (row.data.status ?? "ACTIVE") as "ACTIVE" | "SUSPENDED" | "FINISHED",
@@ -943,7 +961,7 @@ export async function processImportJob(jobId: string, username: string) {
                 deleted_at: null,
                 card_number: row.data.card_number, // تحديث رقم البطاقة للتنسيق المعتمد بالإكسيل
                 name: row.data.name,
-                ...(row.data.birth_date ? { birth_date: row.data.birth_date } : {}),
+                ...(row.data.birth_date ? { birth_date: row.data.birth_date, birth_year_only: !!row.data.birth_year_only } : {}),
                 status: targetStatus as "ACTIVE" | "SUSPENDED" | "FINISHED",
                 ...(rowCompanyId ? { company_id: rowCompanyId } : {}),
                 ...(opts.updateBalance ? {
@@ -1007,7 +1025,7 @@ export async function processImportJob(jobId: string, username: string) {
           const updateData: Record<string, any> = {
             card_number: row.data.card_number, // تحديث رقم البطاقة للتنسيق المعتمد بالإكسيل
             name: row.data.name,
-            ...(row.data.birth_date ? { birth_date: row.data.birth_date } : {}),
+            ...(row.data.birth_date ? { birth_date: row.data.birth_date, birth_year_only: !!row.data.birth_year_only } : {}),
             status: targetStatus,
             ...(rowCompanyId ? { company_id: rowCompanyId } : {}),
           };
@@ -1076,7 +1094,7 @@ export async function processImportJob(jobId: string, username: string) {
           const updateData: Record<string, any> = {
             card_number: row.data.card_number,
             name: row.data.name,
-            ...(row.data.birth_date ? { birth_date: row.data.birth_date } : {}),
+            ...(row.data.birth_date ? { birth_date: row.data.birth_date, birth_year_only: !!row.data.birth_year_only } : {}),
             status: targetStatus,
             ...(rowCompanyId ? { company_id: rowCompanyId } : {}),
           };

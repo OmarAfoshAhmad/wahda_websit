@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button, Input } from "@/components/ui";
 import { Loader2, Pencil } from "lucide-react";
 import { updateBeneficiary } from "@/app/actions/beneficiary";
-import { DateInput } from "@/components/date-input";
+import { BirthDateField } from "@/components/birth-date-field";
 
 interface BeneficiaryEditModalProps {
   beneficiary: {
@@ -152,7 +152,7 @@ export function BeneficiaryEditModal({ beneficiary, iconOnly = false, canEditFin
 
               <div>
                 <label className="mb-1 block text-xs font-black text-slate-500 dark:text-slate-400">تاريخ الميلاد</label>
-                <DateInput value={birthDate} onChange={setBirthDate} className="h-10 text-right" />
+                <BirthDateField value={birthDate} onChange={setBirthDate} className="h-10 text-right" />
               </div>
 
               <div>

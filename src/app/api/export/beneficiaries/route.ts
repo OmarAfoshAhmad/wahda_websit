@@ -261,7 +261,7 @@ export async function GET(request: NextRequest) {
         index: idx + 1,
         name: b.name,
         card_number: b.card_number,
-        birth_date: b.birth_date ? formatDateTripoli(b.birth_date, "en-GB") : "",
+        birth_date: b.birth_date ? ((b as any).birth_year_only ? String(b.birth_date.getUTCFullYear()) : formatDateTripoli(b.birth_date, "en-GB")) : "",
         birth_date_synced_from_truth: (b as any).birth_date_synced_from_truth ? "نعم" : "لا",
         status: statusText,
         transactions: b._count.transactions,

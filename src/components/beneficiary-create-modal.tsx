@@ -4,7 +4,7 @@ import { useState, useTransition, useEffect } from "react";
 import { Button, Input } from "@/components/ui";
 import { Loader2, UserPlus } from "lucide-react";
 import { createBeneficiary } from "@/app/actions/beneficiary";
-import { DateInput } from "@/components/date-input";
+import { BirthDateField } from "@/components/birth-date-field";
 
 function isLikelyValidCardNumber(value: string): boolean {
   const v = value.trim();
@@ -133,7 +133,7 @@ export function BeneficiaryCreateModal({ companyId }: BeneficiaryCreateModalProp
 
               <div>
                 <label className="mb-1 block text-xs font-black text-slate-500 dark:text-slate-400">تاريخ الميلاد</label>
-                <DateInput value={birthDate} onChange={setBirthDate} className="h-10" disabled={isPending} />
+                <BirthDateField value={birthDate} onChange={setBirthDate} className="h-10" disabled={isPending} />
               </div>
 
               {error && <p role="alert" aria-live="assertive" className="text-sm font-bold text-red-600 dark:text-red-400">{error}</p>}

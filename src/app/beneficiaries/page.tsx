@@ -452,7 +452,7 @@ export default async function BeneficiariesPage({
                         {beneficiary.birth_date && (
                           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-400 dark:text-slate-500">
                             <CalendarDays className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
-                            <span>{formatDateTripoli(beneficiary.birth_date, "en-GB")}</span>
+                            <span>{beneficiary.birth_year_only ? new Date(beneficiary.birth_date).getUTCFullYear() : formatDateTripoli(beneficiary.birth_date, "en-GB")}</span>
                           </div>
                         )}
                         {!isDeletedView && (
@@ -491,7 +491,7 @@ export default async function BeneficiariesPage({
                                   id: beneficiary.id,
                                   name: beneficiary.name,
                                   card_number: beneficiary.card_number,
-                                  birth_date: beneficiary.birth_date ? new Date(beneficiary.birth_date).toISOString().slice(0, 10) : "",
+                                  birth_date: beneficiary.birth_date ? new Date(beneficiary.birth_date).toISOString().slice(0, beneficiary.birth_year_only ? 4 : 10) : "",
                                   status: beneficiary.status,
                                   is_legacy_card: beneficiary.in_import_file,
                                   total_balance: Number(beneficiary.total_balance),
@@ -594,7 +594,7 @@ export default async function BeneficiariesPage({
                         <td className="px-6 py-4 text-sm text-slate-600 dark:text-slate-400">
                           <div className="flex items-center gap-2">
                             <CalendarDays className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
-                            <span>{beneficiary.birth_date ? formatDateTripoli(beneficiary.birth_date, "en-GB") : "غير مسجل"}</span>
+                            <span>{beneficiary.birth_date ? (beneficiary.birth_year_only ? new Date(beneficiary.birth_date).getUTCFullYear() : formatDateTripoli(beneficiary.birth_date, "en-GB")) : "غير مسجل"}</span>
                           </div>
                         </td>
                         {!isDeletedView && (
@@ -649,7 +649,7 @@ export default async function BeneficiariesPage({
                                         id: beneficiary.id,
                                         name: beneficiary.name,
                                         card_number: beneficiary.card_number,
-                                        birth_date: beneficiary.birth_date ? new Date(beneficiary.birth_date).toISOString().slice(0, 10) : "",
+                                        birth_date: beneficiary.birth_date ? new Date(beneficiary.birth_date).toISOString().slice(0, beneficiary.birth_year_only ? 4 : 10) : "",
                                         status: beneficiary.status,
                                         is_legacy_card: beneficiary.in_import_file,
                                         total_balance: Number(beneficiary.total_balance),

@@ -65,8 +65,14 @@ export async function ensureCardNumberAvailability(
   }
 }
 
+/** تاريخ الميلاد بالسنة فقط (YYYY): يُخزَّن 1 يناير من السنة مع علامة birth_year_only. */
+export function isBirthYearOnly(value?: string | null) {
+  return !!value && /^\d{4}$/.test(value.trim());
+}
+
 export function parseBirthDate(value?: string) {
   if (!value) return null;
+  if (isBirthYearOnly(value)) return new Date(`${value.trim()}-01-01T00:00:00.000Z`);
   const d = new Date(value);
   if (isNaN(d.getTime())) return null;
   return d;
