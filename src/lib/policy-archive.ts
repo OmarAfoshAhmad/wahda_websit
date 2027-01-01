@@ -14,7 +14,11 @@ export async function requireArchiveAccess() {
   const session = await getSessionWithFreshPermissions();
   if (!session) return null;
   const isFacility = !session.is_admin && !session.is_manager && !session.is_employee;
-  if (isFacility) return { session, facilityId: session.id, companyIds: null as string[] | null };
+  if (isFacility) {
+    // فرع بلا صلاحية الحركات لا يرى حركات الوثائق السابقة (الموظف يخصم فقط).
+    if (session.parent_facility_id && !hasPermission(session, "view_transactions")) return null;
+    return { session, facilityId: session.id, companyIds: null as string[] | null };
+  }
   if (!session.is_admin && !hasPermission(session, "view_beneficiaries")) return null;
   return { session, facilityId: null as string | null, companyIds: await getAllowedCompanyIds(session) };
 }

@@ -104,6 +104,23 @@ export async function updateActivePolicyPeriod(input: { companyId: string; name:
   return { success: true };
 }
 
+/** إعادة تسمية وثيقة مؤرشفة (مثل «2026») لتظهر بهذا الاسم في أرشيف المرافق والتقارير. الأسماء لا تتكرر داخل الجهة الواحدة. */
+export async function renameArchivedPolicyPeriod(periodId: string, rawName: string) {
+  const session = await requireProgrammer();
+  if (!session) return { error: "غير مصرح" };
+  const name = rawName.trim().slice(0, 100);
+  if (name.length < 2) return { error: "اكتب اسمًا من حرفين على الأقل" };
+  const period = await prisma.policyPeriod.findUnique({ where: { id: periodId }, select: { id: true, name: true, status: true, company_id: true } });
+  if (!period || period.status !== "ARCHIVED") return { error: "الوثيقة غير موجودة أو ليست مؤرشفة" };
+  const taken = await prisma.policyPeriod.findFirst({ where: { company_id: period.company_id, name, id: { not: period.id } }, select: { id: true } });
+  if (taken) return { error: "يوجد وثيقة أخرى بهذا الاسم لنفس الجهة" };
+  await prisma.policyPeriod.update({ where: { id: period.id }, data: { name } });
+  await recordAudit(session, "RENAME_ARCHIVED_POLICY_PERIOD", { period_id: period.id, before: period.name, after: name }, { companyId: period.company_id ?? undefined });
+  revalidatePath("/admin/policy-periods");
+  revalidatePath("/archive");
+  return { success: true };
+}
+
 /** معاينة فتح وثيقة جديدة لشركة: عدد مستفيديها ومصروفهم والرصيد الجديد. لا يغيّر شيئًا. */
 export async function previewNewPolicyPeriod(input: { companyId: string; startsOn: string; endsOn: string }) {
   const session = await requireProgrammer();

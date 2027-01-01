@@ -6,7 +6,7 @@ import { AlertTriangle, Archive, Loader2 } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui";
 import { CARRY_STATUS_LABEL } from "@/lib/phone-carry-over";
 import { CHRONIC_STATUS_LABEL } from "@/lib/chronic-carry-over";
-import { archivePreviousPolicyNames, carryOverArchivedChronic, carryOverArchivedPhones, extendPolicyPeriods, setPolicyExpiryEnforcement, openNewPolicyPeriod, previewNewPolicyPeriod, revertPolicyPeriodOpening, updateActivePolicyPeriod } from "@/app/actions/policy-periods";
+import { renameArchivedPolicyPeriod, archivePreviousPolicyNames, carryOverArchivedChronic, carryOverArchivedPhones, extendPolicyPeriods, setPolicyExpiryEnforcement, openNewPolicyPeriod, previewNewPolicyPeriod, revertPolicyPeriodOpening, updateActivePolicyPeriod } from "@/app/actions/policy-periods";
 import { formatDateTripoli } from "@/lib/datetime";
 
 type Period = { id: string; companyId: string | null; companyName: string; name: string; startsOn: string; endsOn: string; status: "ACTIVE" | "ARCHIVED"; archivedAt: string | null; archivedBy: string | null; transactions: number; snapshots: number; postOpenTransactions: number; extensions: Array<{ id: string; oldEndsOn: string; newEndsOn: string; reason: string; by: string; at: string }> };
@@ -285,7 +285,7 @@ export function PolicyPeriodsClient({ periods, expiry }: { periods: Period[]; ex
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {companyPeriods.map((period) => (
                   <tr key={period.id}>
-                    <td className="p-2 font-bold">{period.status === "ARCHIVED" ? <a href={`/archive/${period.id}`} className="text-primary underline">{period.name}</a> : period.name}</td>
+                    <td className="p-2 font-bold">{period.status === "ARCHIVED" ? <><a href={`/archive/${period.id}`} className="text-primary underline">{period.name}</a> <button type="button" disabled={busy} className="ms-2 text-xs font-normal text-slate-500 underline" onClick={() => { const name = window.prompt("الاسم الجديد للوثيقة المؤرشفة (مثل 2026):", period.name); if (name && name.trim() !== period.name) run(() => renameArchivedPolicyPeriod(period.id, name), "تمت إعادة التسمية"); }}>تسمية</button></> : period.name}</td>
                     <td className="p-2 tabular-nums">{day(period.startsOn)} — {day(period.endsOn)}</td>
                     <td className="p-2">{period.status === "ACTIVE" ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-700">نشطة</span> : <span className="text-xs text-slate-500">مؤرشفة{period.archivedAt ? ` ${formatDateTripoli(period.archivedAt)}` : ""}{period.archivedBy ? ` · ${period.archivedBy}` : ""}</span>}</td>
                     <td className="p-2 text-end tabular-nums">{period.transactions.toLocaleString("en")}</td>

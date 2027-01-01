@@ -37,7 +37,7 @@ export default async function ArchivedPeriodPage({ params, searchParams }: { par
   const header = (
     <div className="space-y-2 border-b border-slate-200 pb-4 dark:border-slate-800">
       <Link href="/archive" className="inline-flex items-center gap-1 text-sm font-bold text-slate-500 hover:text-primary print:hidden"><ArrowRight className="h-4 w-4" /> أرشيف الوثائق</Link>
-      <h1 className="text-2xl font-black">{period.name} <span className="text-base font-normal text-slate-500 tabular-nums">{range}</span></h1>
+      <h1 className="text-2xl font-black">{access.facilityId ? `حركات ${period.name}` : period.name} <span className="text-base font-normal text-slate-500 tabular-nums">{range}</span></h1>
     </div>
   );
 

@@ -7,6 +7,7 @@ import {
   ListOrdered, 
   UserCog,
   Home,
+  Archive,
   Stethoscope,
   Shield
 } from "lucide-react";
@@ -43,5 +44,6 @@ export const EQUESTRIAN_NAV = { name: "الفروسية", href: "/admin/equestri
 export const PHARMACY_NAV = { name: "خدمات الصيدلية", href: "/admin/pharmacy-services", icon: Stethoscope };
 
 export const EMPLOYEE_HOME_NAV = { name: "الرئيسية", href: "/cash-claim", icon: Home };
+export const FACILITY_ARCHIVE_NAV = { name: "حركاتي السابقة", href: "/archive", icon: Archive };
 export const FACILITY_STAFF_NAV = { name: "الفروع والموظفون", href: "/facility/staff", icon: UserCog };
 export const FACILITY_REPORTS_NAV = { name: "تقاريري", href: "/my-reports", icon: ClipboardList };
