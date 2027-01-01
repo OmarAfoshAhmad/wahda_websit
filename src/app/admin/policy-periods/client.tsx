@@ -4,7 +4,8 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Archive, Loader2 } from "lucide-react";
 import { Button, Card, Input } from "@/components/ui";
-import { archivePreviousPolicyNames, extendPolicyPeriods, setPolicyExpiryEnforcement, openNewPolicyPeriod, previewNewPolicyPeriod, revertPolicyPeriodOpening, updateActivePolicyPeriod } from "@/app/actions/policy-periods";
+import { CARRY_STATUS_LABEL } from "@/lib/phone-carry-over";
+import { archivePreviousPolicyNames, carryOverArchivedPhones, extendPolicyPeriods, setPolicyExpiryEnforcement, openNewPolicyPeriod, previewNewPolicyPeriod, revertPolicyPeriodOpening, updateActivePolicyPeriod } from "@/app/actions/policy-periods";
 import { formatDateTripoli } from "@/lib/datetime";
 
 type Period = { id: string; companyId: string | null; companyName: string; name: string; startsOn: string; endsOn: string; status: "ACTIVE" | "ARCHIVED"; archivedAt: string | null; archivedBy: string | null; transactions: number; snapshots: number; postOpenTransactions: number; extensions: Array<{ id: string; oldEndsOn: string; newEndsOn: string; reason: string; by: string; at: string }> };
@@ -198,6 +199,27 @@ export function PolicyPeriodsClient({ periods, expiry }: { periods: Period[]; ex
                 router.refresh();
               });
             }}>أرشفة الأسماء القديمة</Button>
+          </Card>
+
+          <Card className="space-y-2 p-4">
+            <h2 className="text-lg font-black">نقل هواتف الأسماء المؤرشفة</h2>
+            <p className="text-sm text-slate-500">بعد «البدء بأسماء جديدة» تبقى الهواتف على الأسماء المؤرشفة. تطابق هذه الأداة الأسماء النشطة بلا هاتف مع المؤرشفة بالاسم، وتنقل الهاتف لصاحب البطاقة فقط، وتستثني كل حالة ملتبسة. المطابقة بالاسم تقدير، فراجع المعاينة.</p>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => {
+              setMessage(null);
+              startBusy(async () => {
+                const result = await carryOverArchivedPhones(companyId, false);
+                if (!result.success) { setMessage({ ok: false, text: result.error }); return; }
+                const ready = result.counts.ready ?? 0;
+                const skipped = result.total - ready;
+                const detail = result.rows.filter((row) => row.status !== "ready").slice(0, 8).map((row) => `${row.name}: ${CARRY_STATUS_LABEL[row.status]}`).join("\n");
+                if (ready === 0) { setMessage({ ok: true, text: `لا توجد هواتف جاهزة للنقل${skipped ? ` (${skipped} مستثنى)` : ""}` }); return; }
+                if (!window.confirm(`نقل ${ready} هاتفًا${skipped ? ` (يُستثنى ${skipped} لالتباس)` : ""}؟${detail ? `\n\nأمثلة المستثنى:\n${detail}` : ""}`)) return;
+                const done = await carryOverArchivedPhones(companyId, true);
+                if (!done.success) { setMessage({ ok: false, text: done.error }); return; }
+                setMessage({ ok: true, text: `نُقل ${done.applied} هاتفًا` });
+                router.refresh();
+              });
+            }}>نقل الهواتف</Button>
           </Card>
 
           <Card className="space-y-3 border-amber-200 p-4 dark:border-amber-900">

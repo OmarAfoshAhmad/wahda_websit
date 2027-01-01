@@ -10,6 +10,7 @@ import { recordAudit } from "@/lib/audit";
 import { addMonthsKeepingMonthEnd } from "@/lib/policy-extension";
 import { getPolicyExpiryEnforced, setSystemSetting, ENFORCE_POLICY_EXPIRY_KEY } from "@/lib/system-settings";
 import { todayInTripoli } from "@/lib/company-scope";
+import { planPhoneCarryOver, type CarryRow, type CarryStatus } from "@/lib/phone-carry-over";
 
 /**
  * الوثائق لكل جهة (شركة): لكل شركة وثيقة نشطة واحدة، تُجدَّد في موعد عقدها وحدها.
@@ -336,6 +337,49 @@ export async function archivePreviousPolicyNames(companyId: string, confirm: boo
   } finally {
     if (confirm) { revalidatePath("/admin/policy-periods"); revalidatePath("/beneficiaries"); revalidateTag("beneficiary-counts", "max"); }
   }
+}
+
+/**
+ * نقل هواتف الأسماء المؤرشفة (بعد «البدء بأسماء جديدة») إلى نفس الأشخاص النشطين في الجهة.
+ * المطابقة بالاسم تقدير؛ المعاينة تعرض الحالات، والتطبيق ينقل صفوف «جاهز» وحدها ولا يعدّل الهاتف الموجود.
+ */
+export async function carryOverArchivedPhones(companyId: string, apply: boolean) {
+  const session = await requireProgrammer();
+  if (!session) return { success: false as const, error: "غير مصرح" };
+
+  const [active, archived, used] = await Promise.all([
+    prisma.beneficiary.findMany({
+      where: { company_id: companyId, deleted_at: null, OR: [{ phone_number: null }, { phone_number: "" }] },
+      select: { id: true, name: true, card_number: true, birth_date: true, birth_year_only: true },
+    }),
+    prisma.beneficiary.findMany({
+      where: { company_id: companyId, deleted_at: { not: null }, phone_number: { not: null } },
+      select: { name: true, card_number: true, phone_number: true, birth_date: true, birth_year_only: true },
+    }),
+    prisma.beneficiary.findMany({ where: { deleted_at: null, phone_number: { not: null } }, select: { phone_number: true } }),
+  ]);
+  const rows = planPhoneCarryOver(
+    active,
+    archived.filter((item): item is typeof item & { phone_number: string } => Boolean(item.phone_number)),
+    new Set(used.map((item) => item.phone_number!).filter(Boolean)),
+  );
+  const counts = {} as Record<CarryStatus, number>;
+  for (const row of rows) counts[row.status] = (counts[row.status] ?? 0) + 1;
+  const ready = rows.filter((row) => row.status === "ready");
+
+  if (!apply) return { success: true as const, applied: 0, counts, rows: rows.slice(0, 300) as CarryRow[], total: rows.length };
+
+  let applied = 0;
+  await prisma.$transaction(async (tx) => {
+    for (const row of ready) {
+      // الشرط يمنع الكتابة فوق هاتف أُدخل بعد المعاينة.
+      const result = await tx.beneficiary.updateMany({ where: { id: row.id, deleted_at: null, OR: [{ phone_number: null }, { phone_number: "" }] }, data: { phone_number: row.phone } });
+      applied += result.count;
+    }
+    await recordAudit(session, "CARRY_OVER_ARCHIVED_PHONES", { company_id: companyId, applied, skipped: rows.length - ready.length }, { companyId, tx });
+  }, { timeout: 60_000 });
+  revalidatePath("/admin/policy-periods");
+  return { success: true as const, applied, counts, rows: [] as CarryRow[], total: rows.length };
 }
 
 /**
