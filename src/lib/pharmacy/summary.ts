@@ -7,6 +7,7 @@ import {
   isChronicDrugEligible,
   latestChronicDispense,
   isChronicLockCleared,
+  chronicLockAt,
   resolvePharmacyCategoryPolicy,
   type MedicineCategoryValue,
 } from "@/lib/pharmacy/policy";
@@ -107,6 +108,13 @@ export type ChronicDrugStatus = {
   next_eligible_at: string | null;
 };
 
+/** بداية الوثيقة النشطة للشركة (بتوقيت طرابلس)؛ ما قبلها لا يقفل الصرف المزمن. */
+export async function getChronicLockFloor(client: PharmacyClient, companyId: string | null): Promise<Date | null> {
+  if (!companyId) return null;
+  const period = await client.policyPeriod.findFirst({ where: { company_id: companyId, status: "ACTIVE" }, select: { starts_on: true } });
+  return period ? new Date(`${period.starts_on.toISOString().slice(0, 10)}T00:00:00+02:00`) : null;
+}
+
 /** الأدوية المزمنة المرتبطة بالمستفيد مع آخر صرف لكل دواء (من أي مرفق) وموعد الأهلية التالي. */
 export async function getChronicDrugStatuses(beneficiaryId: string, intervalDays: number, now = new Date(), client: PharmacyClient = prisma): Promise<ChronicDrugStatus[]> {
   const links = await client.beneficiaryChronicDrug.findMany({
@@ -115,6 +123,8 @@ export async function getChronicDrugStatuses(beneficiaryId: string, intervalDays
     select: { id: true, notes: true, imported_last_dispensed_at: true, imported_last_facility: true, unlocked_at: true, drug: { select: { id: true, name: true } } },
   });
   if (links.length === 0) return [];
+  const owner = await client.beneficiary.findUnique({ where: { id: beneficiaryId }, select: { company_id: true } });
+  const floor = await getChronicLockFloor(client, owner?.company_id ?? null);
   const lastItems = await client.pharmacyDispenseItem.findMany({
     where: { drug_id: { in: links.map((link) => link.drug.id) }, dispense: { beneficiary_id: beneficiaryId, medicine_category: "CHRONIC", ...ACTIVE_DISPENSE } },
     orderBy: { dispense: { created_at: "desc" } },
@@ -126,7 +136,8 @@ export async function getChronicDrugStatuses(beneficiaryId: string, intervalDays
     const last = lastByDrug.get(link.drug.id);
     const lastAt = latestChronicDispense(last?.dispense.created_at, link.imported_last_dispensed_at);
     const fromImport = lastAt !== null && lastAt !== last?.dispense.created_at;
-    const cleared = isChronicLockCleared(lastAt, link.unlocked_at);
+    const lockAt = chronicLockAt(lastAt, floor);
+    const cleared = isChronicLockCleared(lockAt, link.unlocked_at);
     return {
       id: link.id,
       drug_id: link.drug.id,
@@ -138,9 +149,9 @@ export async function getChronicDrugStatuses(beneficiaryId: string, intervalDays
       last_price: last && !fromImport ? Number(last.price) : null,
       manual_at: link.imported_last_dispensed_at?.toISOString() ?? null,
       manual_facility: link.imported_last_facility,
-      eligible: cleared || isChronicDrugEligible(lastAt, intervalDays, now),
+      eligible: cleared || isChronicDrugEligible(lockAt, intervalDays, now),
       unlocked: cleared,
-      next_eligible_at: lastAt && !cleared ? getNextChronicEligibleDate(lastAt, intervalDays).toISOString() : null,
+      next_eligible_at: lockAt && !cleared ? getNextChronicEligibleDate(lockAt, intervalDays).toISOString() : null,
     };
   });
 }

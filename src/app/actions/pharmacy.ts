@@ -12,7 +12,7 @@ import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
 import { isCompanyClosedToFacility, FACILITY_ENTRIES_CLOSED_MESSAGE } from "@/lib/company-scope";
 import { canAccessAdmin } from "@/lib/permissions";
 import { calculatePharmacyDispense } from "@/lib/pharmacy/calculation";
-import { ACTIVE_DISPENSE, getChronicDrugStatuses, getPharmacyConsumption, getPharmacyUsage, loadPharmacyPolicy } from "@/lib/pharmacy/summary";
+import { ACTIVE_DISPENSE, getChronicDrugStatuses, getChronicLockFloor, getPharmacyConsumption, getPharmacyUsage, loadPharmacyPolicy } from "@/lib/pharmacy/summary";
 import { ATTACHMENT_KINDS, ATTACHMENT_LABELS, storeAttachmentFile, type StoredFile } from "@/lib/pharmacy/attachments";
 import {
   getNextChronicEligibleDate,
@@ -23,6 +23,7 @@ import {
   isChronicDrugEligible,
   latestChronicDispense,
   isChronicLockCleared,
+  chronicLockAt,
   resolvePharmacyCategoryPolicy,
   isChemicalAllowedForFacility,
   CHEMICAL_FACILITY_MESSAGE,
@@ -600,6 +601,7 @@ async function assertChronicEligible(tx: Tx, companyId: string, beneficiaryId: s
   const policy = await loadPharmacyPolicy(tx, companyId);
   const intervalDays = policy?.pharmacy_config?.chronic_interval_days ?? 28;
   const now = new Date();
+  const floor = await getChronicLockFloor(tx, companyId);
   const lastItems = await tx.pharmacyDispenseItem.findMany({
     where: { drug_id: { in: links.map((link) => link.drug_id) }, dispense: { beneficiary_id: beneficiaryId, medicine_category: "CHRONIC", ...ACTIVE_DISPENSE } },
     orderBy: { dispense: { created_at: "desc" } },
@@ -609,7 +611,7 @@ async function assertChronicEligible(tx: Tx, companyId: string, beneficiaryId: s
   const lastByDrug = new Map(lastItems.map((item) => [item.drug_id, item.dispense]));
   for (const link of links) {
     const system = lastByDrug.get(link.drug_id);
-    const lastAt = latestChronicDispense(system?.created_at, link.imported_last_dispensed_at);
+    const lastAt = chronicLockAt(latestChronicDispense(system?.created_at, link.imported_last_dispensed_at), floor);
     if (lastAt && !isChronicLockCleared(lastAt, link.unlocked_at) && !isChronicDrugEligible(lastAt, intervalDays, now)) {
       const where = lastAt === system?.created_at ? `لدى ${system.facility.name}` : link.imported_last_facility ? `لدى ${link.imported_last_facility}` : "قبل المنظومة";
       const next = formatDateTripoli(getNextChronicEligibleDate(lastAt, intervalDays));

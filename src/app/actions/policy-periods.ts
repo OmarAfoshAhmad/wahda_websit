@@ -11,7 +11,8 @@ import { addMonthsKeepingMonthEnd } from "@/lib/policy-extension";
 import { getPolicyExpiryEnforced, setSystemSetting, ENFORCE_POLICY_EXPIRY_KEY } from "@/lib/system-settings";
 import { todayInTripoli } from "@/lib/company-scope";
 import { planChronicCarryOver, type ChronicCarryRow, type ChronicCarryStatus, type ChronicDrugLink } from "@/lib/chronic-carry-over";
-import { ACTIVE_DISPENSE } from "@/lib/pharmacy/summary";
+import { ACTIVE_DISPENSE, getChronicLockFloor } from "@/lib/pharmacy/summary";
+import { chronicLockAt } from "@/lib/pharmacy/policy";
 import { planPhoneCarryOver, type CarryRow, type CarryStatus } from "@/lib/phone-carry-over";
 
 /**
@@ -410,15 +411,18 @@ export async function carryOverArchivedChronic(companyId: string, apply: boolean
     const key = `${item.dispense.beneficiary_id}|${item.drug_id}`;
     if (!lastBy.has(key)) lastBy.set(key, { at: item.dispense.created_at, facility: item.dispense.facility.name });
   }
+  // الوثيقة الجديدة تفتح صرفًا جديدًا: لا يُنقل تاريخ صرف سبق بدايتها.
+  const floor = await getChronicLockFloor(prisma, companyId);
   const archived = archivedRaw.map((person) => ({
     id: person.id, name: person.name, card_number: person.card_number, birth_date: person.birth_date, birth_year_only: person.birth_year_only,
     drugs: person.chronic_drugs.map((link): ChronicDrugLink => {
       const dispensed = lastBy.get(`${person.id}|${link.drug_id}`);
       const useDispensed = dispensed && (!link.imported_last_dispensed_at || dispensed.at > link.imported_last_dispensed_at);
+      const lastAt = chronicLockAt(useDispensed ? dispensed.at : link.imported_last_dispensed_at, floor);
       return {
         drug_id: link.drug_id, drug_name: link.drug.name, notes: link.notes, sort_order: link.sort_order,
-        last_at: useDispensed ? dispensed.at : link.imported_last_dispensed_at,
-        last_facility: useDispensed ? dispensed.facility : link.imported_last_facility,
+        last_at: lastAt,
+        last_facility: lastAt === null ? null : useDispensed ? dispensed.facility : link.imported_last_facility,
       };
     }),
   }));

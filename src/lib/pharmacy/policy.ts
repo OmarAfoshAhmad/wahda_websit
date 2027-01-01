@@ -61,6 +61,14 @@ export function latestChronicDispense(systemAt: Date | null | undefined, importe
   return importedAt > systemAt ? importedAt : systemAt;
 }
 
+/**
+ * الوثيقة الجديدة تفتح صرفًا جديدًا: لا يُعتدّ في القفل بصرف سبق بداية الوثيقة النشطة للشركة.
+ * floor = بداية الوثيقة النشطة (بتوقيت طرابلس)، أو null إن لم توجد وثيقة فيبقى الصرف معتدًّا به.
+ */
+export function chronicLockAt(lastDispensedAt: Date | null, floor: Date | null) {
+  return lastDispensedAt !== null && floor !== null && lastDispensedAt < floor ? null : lastDispensedAt;
+}
+
 /** القفل مرفوع يدويًا (إعادة تفعيل) بعد آخر صرف. */
 export function isChronicLockCleared(lastDispensedAt: Date | null, unlockedAt: Date | null | undefined) {
   return lastDispensedAt !== null && unlockedAt != null && unlockedAt >= lastDispensedAt;

@@ -83,3 +83,18 @@ describe("isChemicalAllowedForFacility", () => {
     expect(isChemicalAllowedForFacility({ chemical_facility_id: "a" }, "b")).toBe(false);
   });
 });
+
+describe("chronicLockAt: الوثيقة الجديدة تفتح صرفًا جديدًا", () => {
+  const floor = new Date("2027-01-01T00:00:00+02:00");
+  it("صرف قبل بداية الوثيقة لا يقفل", async () => {
+    const { chronicLockAt } = await import("@/lib/pharmacy/policy");
+    expect(chronicLockAt(new Date("2026-12-20T10:00:00Z"), floor)).toBeNull();
+  });
+  it("صرف بعد البداية يقفل، وبلا وثيقة أو بلا صرف لا تغيير", async () => {
+    const { chronicLockAt } = await import("@/lib/pharmacy/policy");
+    const after = new Date("2027-01-05T10:00:00Z");
+    expect(chronicLockAt(after, floor)).toBe(after);
+    expect(chronicLockAt(after, null)).toBe(after);
+    expect(chronicLockAt(null, floor)).toBeNull();
+  });
+});
