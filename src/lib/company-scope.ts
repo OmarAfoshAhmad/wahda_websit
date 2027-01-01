@@ -81,9 +81,16 @@ export async function getAllowedCompanyIds(session: Pick<Session, "id">): Promis
   
   const hasExplicitAccess = account.company_accesses.length > 0;
   
+  if (account.computedRole === "FACILITY") {
+    // الشركات المخفية عن المرافق (وثائق منتهية) تبقى ظاهرة للمدير والموظف فقط
+    const companies = await prisma.insuranceCompany.findMany({
+      where: { deleted_at: null, visible_to_facilities: true },
+      select: { id: true },
+    });
+    return companies.map((company) => company.id);
+  }
   if (
-    account.computedRole === "SUPER_ADMIN" || 
-    account.computedRole === "FACILITY" || 
+    account.computedRole === "SUPER_ADMIN" ||
     (account.computedRole === "MANAGER" && !hasExplicitAccess)
   ) {
     const companies = await prisma.insuranceCompany.findMany({
