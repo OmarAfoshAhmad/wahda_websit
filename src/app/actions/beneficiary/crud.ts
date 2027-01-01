@@ -181,6 +181,7 @@ export async function updateBeneficiary(data: {
   birth_date?: string;
   status: "ACTIVE" | "FINISHED" | "SUSPENDED";
   is_legacy_card?: boolean;
+  suspended_reason?: string;
   total_balance?: number;
   remaining_balance?: number;
   custom_ceilings?: Record<string, number | null> | null;
@@ -221,6 +222,8 @@ export async function updateBeneficiary(data: {
           card_number: true,
           birth_date: true,
           status: true,
+          suspended_at: true,
+          suspended_reason: true,
           is_legacy_card: true,
           completed_via: true,
           total_balance: true,
@@ -264,6 +267,9 @@ export async function updateBeneficiary(data: {
       const nextRemaining = calculateBaseRemaining(nextTotal, spentAmount);
       if (nextRemaining < 0) throw new Error("BENEFICIARY_BALANCE_OVERDRAWN");
       const nextStatus = payload.status === "SUSPENDED" ? "SUSPENDED" : nextRemaining === 0 ? "FINISHED" : "ACTIVE";
+      if (nextStatus === "SUSPENDED" && oldRecord.status !== "SUSPENDED" && !payload.suspended_reason?.trim()) {
+        throw new Error("SUSPEND_REASON_REQUIRED");
+      }
 
       await tx.beneficiary.update({
         where: { id: payload.id },
@@ -273,6 +279,7 @@ export async function updateBeneficiary(data: {
           birth_date: parsedBirthDate,
           birth_year_only: birthYearOnly,
           status: nextStatus,
+          ...utils.suspensionFields(oldRecord, nextStatus, payload.suspended_reason, session.username),
           is_legacy_card: payload.is_legacy_card,
           completed_via: nextStatus === "FINISHED" ? (oldRecord.completed_via ?? "MANUAL") : null,
           total_balance: nextTotal,
@@ -294,6 +301,9 @@ export async function updateBeneficiary(data: {
             old_card_number: oldRecord?.card_number ?? null,
             old_birth_date: oldRecord?.birth_date?.toISOString() ?? null,
             old_status: oldRecord?.status ?? null,
+            old_suspended_at: oldRecord?.suspended_at?.toISOString() ?? null,
+            old_suspended_reason: oldRecord?.suspended_reason ?? null,
+            suspended_reason: payload.suspended_reason?.trim() || null,
             old_is_legacy_card: oldRecord?.is_legacy_card ?? false,
             old_total_balance: oldRecord?.total_balance ?? null,
             old_remaining_balance: oldRecord?.remaining_balance ?? null,
@@ -318,6 +328,7 @@ export async function updateBeneficiary(data: {
       if (error.message === "CARD_EXISTS") return { error: "رقم البطاقة مستخدم مسبقاً ولا يمكن استخدامه لشخص آخر" };
       if (error.message === "PERSON_EXISTS") return { error: "لا يمكن إعطاء بطاقتين لنفس المستفيد (تطابق الاسم وتاريخ الميلاد)" };
       if (error.message === "NOT_FOUND") return { error: "المستفيد غير موجود" };
+      if (error.message === "SUSPEND_REASON_REQUIRED") return { error: "اكتب سبب الإيقاف" };
       if (error.message === "BENEFICIARY_BALANCE_OVERDRAWN") return { error: "الرصيد الكلي أقل من المصروف المسجّل في الوثيقة النشطة" };
       if (error.message.includes("AuditLog") || error.message.includes("audit")) {
         return { error: "تعذر حفظ سجل التدقيق أثناء تحديث المستفيد. يرجى إعادة المحاولة." };

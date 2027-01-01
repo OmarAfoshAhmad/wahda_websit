@@ -23,10 +23,12 @@ import { unstable_cache } from "next/cache";
 
 // كاش إحصائيات أعداد المستفيدين — يُبطَل فور أي تغيير عبر revalidateTag("beneficiary-counts")
 /** نص التلميح على شارة الحالة: تاريخ الإيقاف أو الاكتمال أو التفعيل. */
-function statusSinceTitle(beneficiary: { status: string; status_changed_at: Date | null }) {
+function statusSinceTitle(beneficiary: { status: string; status_changed_at: Date | null; suspended_at?: Date | null; suspended_reason?: string | null }) {
   const label = beneficiary.status === "SUSPENDED" ? "تاريخ الإيقاف" : beneficiary.status === "FINISHED" ? "تاريخ الاكتمال" : "نشط منذ";
-  if (!beneficiary.status_changed_at) return beneficiary.status === "ACTIVE" ? undefined : `${label}: غير مسجل (تغيّر قبل تفعيل تتبع التاريخ)`;
-  return `${label}: ${formatDateTripoli(beneficiary.status_changed_at)}`;
+  const since = beneficiary.status === "SUSPENDED" ? (beneficiary.suspended_at ?? beneficiary.status_changed_at) : beneficiary.status_changed_at;
+  const reason = beneficiary.status === "SUSPENDED" ? (beneficiary.suspended_reason ? ` — السبب: ${beneficiary.suspended_reason}` : " — السبب: غير مسجل") : "";
+  if (!since) return beneficiary.status === "ACTIVE" ? undefined : `${label}: غير مسجل${reason}`;
+  return `${label}: ${formatDateTripoli(since)}${reason}`;
 }
 
 const getCachedStatusCounts = unstable_cache(
@@ -448,6 +450,11 @@ export default async function BeneficiariesPage({
                             {beneficiary.status === "ACTIVE" ? "نشط" : beneficiary.status === "SUSPENDED" ? "موقوف" : beneficiary.completed_via === "MANUAL" ? "مكتمل (خصم)" : beneficiary.completed_via === "IMPORT" ? "مكتمل (استيراد)" : "مكتمل"}
                           </Badge></span>
                         </div>
+                        {beneficiary.status === "SUSPENDED" && (
+                          <p className="mt-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-400">
+                            {`موقوف${(beneficiary.suspended_at ?? beneficiary.status_changed_at) ? ` منذ ${formatDateTripoli((beneficiary.suspended_at ?? beneficiary.status_changed_at) as Date, "en-GB")}` : ""} · ${beneficiary.suspended_reason ?? "السبب غير مسجل"}`}
+                          </p>
+                        )}
                         <p className="mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">بطاقة: {beneficiary.card_number}</p>
                         {beneficiary.birth_date && (
                           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-400 dark:text-slate-500">
@@ -493,6 +500,8 @@ export default async function BeneficiariesPage({
                                   card_number: beneficiary.card_number,
                                   birth_date: beneficiary.birth_date ? new Date(beneficiary.birth_date).toISOString().slice(0, beneficiary.birth_year_only ? 4 : 10) : "",
                                   status: beneficiary.status,
+                                  suspended_at: beneficiary.suspended_at ? new Date(beneficiary.suspended_at).toISOString() : null,
+                                  suspended_reason: beneficiary.suspended_reason ?? null,
                                   is_legacy_card: beneficiary.in_import_file,
                                   total_balance: Number(beneficiary.total_balance),
                                   remaining_balance: Number(beneficiary.remaining_balance),
@@ -651,6 +660,8 @@ export default async function BeneficiariesPage({
                                         card_number: beneficiary.card_number,
                                         birth_date: beneficiary.birth_date ? new Date(beneficiary.birth_date).toISOString().slice(0, beneficiary.birth_year_only ? 4 : 10) : "",
                                         status: beneficiary.status,
+                                  suspended_at: beneficiary.suspended_at ? new Date(beneficiary.suspended_at).toISOString() : null,
+                                  suspended_reason: beneficiary.suspended_reason ?? null,
                                         is_legacy_card: beneficiary.in_import_file,
                                         total_balance: Number(beneficiary.total_balance),
                                         remaining_balance: Number(beneficiary.remaining_balance),

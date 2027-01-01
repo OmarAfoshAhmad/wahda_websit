@@ -126,6 +126,7 @@ export const updateBeneficiarySchema = z.object({
     message: "حالة المستفيد غير صحيحة",
   }),
   is_legacy_card: z.boolean().optional(),
+  suspended_reason: z.string().trim().max(300, "سبب الإيقاف طويل جدًا").optional(),
   total_balance: z.coerce.number().min(0, "الرصيد الكلي لا يمكن أن يكون سالباً").optional(),
   remaining_balance: z.coerce.number().min(0, "الرصيد المتبقي لا يمكن أن يكون سالباً").optional(),
   custom_ceilings: z.record(z.string(), z.union([z.number(), z.null()])).nullable().optional(),

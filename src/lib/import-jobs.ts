@@ -5,7 +5,7 @@ import ExcelJS from "exceljs";
 import prisma from "@/lib/prisma";
 import { getCurrentInitialBalance } from "@/lib/initial-balance";
 import { normalizeCardNumber, canonicalizeCardNumber, personKey } from "@/lib/normalize";
-import { ensureCardNumberAvailability } from "@/app/actions/beneficiary/utils";
+import { ensureCardNumberAvailability, suspensionFields } from "@/app/actions/beneficiary/utils";
 
 const rawImportRowSchema = z.record(z.string(), z.unknown());
 
@@ -889,6 +889,7 @@ export async function processImportJob(jobId: string, username: string) {
               total_balance: balance,
               remaining_balance: balance,
               status: (row.data.status ?? "ACTIVE") as "ACTIVE" | "SUSPENDED" | "FINISHED",
+              ...suspensionFields(null, row.data.status ?? "ACTIVE", "موقوف عبر ملف الاستيراد", "import"),
               ...(rowCompanyId ? { company_id: rowCompanyId } : {}),
             };
           }),
@@ -963,6 +964,7 @@ export async function processImportJob(jobId: string, username: string) {
                 name: row.data.name,
                 ...(row.data.birth_date ? { birth_date: row.data.birth_date, birth_year_only: !!row.data.birth_year_only } : {}),
                 status: targetStatus as "ACTIVE" | "SUSPENDED" | "FINISHED",
+                ...suspensionFields(deletedRow, targetStatus, "موقوف عبر ملف الاستيراد", "import"),
                 ...(rowCompanyId ? { company_id: rowCompanyId } : {}),
                 ...(opts.updateBalance ? {
                   total_balance: balance,
@@ -1028,6 +1030,7 @@ export async function processImportJob(jobId: string, username: string) {
             ...(row.data.birth_date ? { birth_date: row.data.birth_date, birth_year_only: !!row.data.birth_year_only } : {}),
             status: targetStatus,
             ...(rowCompanyId ? { company_id: rowCompanyId } : {}),
+            ...suspensionFields(activeRow, targetStatus, "موقوف عبر ملف الاستيراد", "import"),
           };
 
           if (opts.updateBalance) {
@@ -1097,6 +1100,7 @@ export async function processImportJob(jobId: string, username: string) {
             ...(row.data.birth_date ? { birth_date: row.data.birth_date, birth_year_only: !!row.data.birth_year_only } : {}),
             status: targetStatus,
             ...(rowCompanyId ? { company_id: rowCompanyId } : {}),
+            ...suspensionFields(targetRow, targetStatus, "موقوف عبر ملف الاستيراد", "import"),
           };
 
           if (opts.updateBalance) {

@@ -14,6 +14,8 @@ interface BeneficiaryEditModalProps {
     card_number: string;
     birth_date: string;
     status: "ACTIVE" | "FINISHED" | "SUSPENDED";
+    suspended_at?: string | null;
+    suspended_reason?: string | null;
     is_legacy_card?: boolean;
     total_balance?: number;
     remaining_balance?: number;
@@ -33,6 +35,7 @@ export function BeneficiaryEditModal({ beneficiary, iconOnly = false, canEditFin
   const [cardNumber, setCardNumber] = useState(beneficiary.card_number);
   const [birthDate, setBirthDate] = useState(beneficiary.birth_date);
   const [status, setStatus] = useState<"ACTIVE" | "FINISHED" | "SUSPENDED">(beneficiary.status);
+  const [suspendedReason, setSuspendedReason] = useState(beneficiary.suspended_reason ?? "");
   const [isLegacyCard, setIsLegacyCard] = useState(Boolean(beneficiary.is_legacy_card));
   const [initialRemainingBalance, setInitialRemainingBalance] = useState(beneficiary.remaining_balance ?? 0);
   const [remainingBalance, setRemainingBalance] = useState(String(beneficiary.remaining_balance ?? 0));
@@ -78,6 +81,7 @@ export function BeneficiaryEditModal({ beneficiary, iconOnly = false, canEditFin
           card_number: cardNumber,
           birth_date: birthDate,
           status,
+          ...(status === "SUSPENDED" ? { suspended_reason: suspendedReason } : {}),
           is_legacy_card: isLegacyCard,
           ...(canEditFinancials && parsedRemaining !== initialRemainingBalance ? { remaining_balance: parsedRemaining } : {}),
           ...(canEditFinancials && ceilingsChanged ? {
@@ -179,6 +183,20 @@ export function BeneficiaryEditModal({ beneficiary, iconOnly = false, canEditFin
                   <option value="FINISHED">مكتمل</option>
                   <option value="SUSPENDED">موقوف</option>
                 </select>
+                {status === "SUSPENDED" && (
+                  <div className="mt-2 space-y-1">
+                    <Input
+                      value={suspendedReason}
+                      onChange={(e) => setSuspendedReason(e.target.value)}
+                      placeholder={beneficiary.status === "SUSPENDED" ? "سبب الإيقاف (اتركه كما هو للإبقاء على السبب الحالي)" : "سبب الإيقاف (مطلوب)"}
+                      maxLength={300}
+                      className="h-10 text-right"
+                    />
+                    {beneficiary.status === "SUSPENDED" && beneficiary.suspended_at && (
+                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">موقوف منذ {new Date(beneficiary.suspended_at).toLocaleDateString("en-GB")}</p>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="col-span-2">

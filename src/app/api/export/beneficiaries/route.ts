@@ -203,6 +203,8 @@ export async function GET(request: NextRequest) {
       { header: "الاسم", key: "name", width: 30 },
       { header: "رقم البطاقة", key: "card_number", width: 20 },
       { header: "تاريخ الميلاد", key: "birth_date", width: 16 },
+      { header: "تاريخ الإيقاف", key: "suspended_at", width: 16 },
+      { header: "سبب الإيقاف", key: "suspended_reason", width: 30 },
       { header: "مرحل من جدول الحقيقة", key: "birth_date_synced_from_truth", width: 22 },
       { header: "الحالة", key: "status", width: 14 },
       ...(isDental
@@ -263,6 +265,8 @@ export async function GET(request: NextRequest) {
         card_number: b.card_number,
         birth_date: b.birth_date ? ((b as any).birth_year_only ? String(b.birth_date.getUTCFullYear()) : formatDateTripoli(b.birth_date, "en-GB")) : "",
         birth_date_synced_from_truth: (b as any).birth_date_synced_from_truth ? "نعم" : "لا",
+        suspended_at: b.status === "SUSPENDED" && ((b as any).suspended_at ?? (b as any).status_changed_at) ? formatDateTripoli((b as any).suspended_at ?? (b as any).status_changed_at, "en-GB") : "",
+        suspended_reason: b.status === "SUSPENDED" ? ((b as any).suspended_reason ?? "") : "",
         status: statusText,
         transactions: b._count.transactions,
         created_at: formatDateTripoli(b.created_at, "en-GB"),

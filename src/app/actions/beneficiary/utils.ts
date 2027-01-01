@@ -65,6 +65,27 @@ export async function ensureCardNumberAvailability(
   }
 }
 
+/**
+ * حقول الإيقاف عند تغيّر الحالة: عند الدخول في «موقوف» يُسجَّل الوقت والسبب والمنفّذ، وعند الخروج منه تُفرَّغ
+ * (يبقى أثرها في سجل التدقيق). إن بقي موقوفًا يُحدَّث السبب فقط إذا أُرسل سبب جديد.
+ */
+export function suspensionFields(
+  previous: { status: string; suspended_at?: Date | null; suspended_reason?: string | null } | null,
+  nextStatus: string,
+  reason: string | undefined,
+  actor: string,
+  now: Date = new Date(),
+) {
+  const cleanReason = reason?.trim() || undefined;
+  if (nextStatus !== "SUSPENDED") {
+    return previous?.status === "SUSPENDED" ? { suspended_at: null, suspended_reason: null, suspended_by: null } : {};
+  }
+  if (previous?.status !== "SUSPENDED") {
+    return { suspended_at: now, suspended_reason: cleanReason ?? null, suspended_by: actor };
+  }
+  return cleanReason ? { suspended_reason: cleanReason } : {};
+}
+
 /** تاريخ الميلاد بالسنة فقط (YYYY): يُخزَّن 1 يناير من السنة مع علامة birth_year_only. */
 export function isBirthYearOnly(value?: string | null) {
   return !!value && /^\d{4}$/.test(value.trim());

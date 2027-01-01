@@ -156,6 +156,9 @@ model Beneficiary {
   created_at                   DateTime                 @default(now())
   birth_date                   DateTime?
   birth_year_only              Boolean                  @default(false)
+  suspended_at                 DateTime?
+  suspended_reason             String?
+  suspended_by                 String?
   deleted_at                   DateTime?
   failed_attempts              Int                      @default(0)
   locked_until                 DateTime?
