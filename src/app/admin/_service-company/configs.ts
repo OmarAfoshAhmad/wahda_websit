@@ -1,9 +1,6 @@
 import { DentalDeductForm } from "@/components/dental-deduct-form";
-import { DentalAddTransactionButton } from "@/components/dental-add-transaction-button";
 import { OpticsDeductForm } from "@/components/optics-deduct-form";
-import { OpticsAddTransactionButton } from "@/components/optics-add-transaction-button";
 import { PhysiotherapyDeductForm } from "@/components/physiotherapy-deduct-form";
-import { PhysiotherapyAddTransactionButton } from "@/components/physiotherapy-add-transaction-button";
 import type { ServiceCompanyConfig } from "./service-config";
 
 export const DENTAL_CONFIG: ServiceCompanyConfig = {
@@ -14,14 +11,12 @@ export const DENTAL_CONFIG: ServiceCompanyConfig = {
   contextLabel: "أسنان",
   servicePermission: "dental_services",
   viewPermission: "view_dental_beneficiaries",
-  settingsProp: "dentalSettings",
   settingsKey: "dental_settings",
   exportFlag: "is_dental",
   unitLabel: "د.ل",
   remainingLabel: "الرصيد المتبقي",
   sessions: false,
   DeductForm: DentalDeductForm,
-  AddTransactionButton: DentalAddTransactionButton,
 };
 
 export const OPTICS_CONFIG: ServiceCompanyConfig = {
@@ -37,7 +32,6 @@ export const OPTICS_CONFIG: ServiceCompanyConfig = {
   remainingLabel: "الرصيد المتبقي",
   sessions: false,
   DeductForm: OpticsDeductForm,
-  AddTransactionButton: OpticsAddTransactionButton,
 };
 
 export const PHYSIOTHERAPY_CONFIG: ServiceCompanyConfig = {
@@ -53,5 +47,4 @@ export const PHYSIOTHERAPY_CONFIG: ServiceCompanyConfig = {
   remainingLabel: "المتبقي من الجلسات",
   sessions: true,
   DeductForm: PhysiotherapyDeductForm,
-  AddTransactionButton: PhysiotherapyAddTransactionButton,
 };

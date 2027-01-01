@@ -27,15 +27,21 @@ export function useMaintenanceJobProgress(
     onCompleteRef.current = onComplete;
   }, [onComplete]);
 
-  useEffect(() => {
+  // عند إزالة المهمة نصفّر العرض أثناء التصيير (بدل تأثير يضبط الحالة بعده).
+  const [seenJobId, setSeenJobId] = useState(jobId);
+  if (jobId !== seenJobId) {
+    setSeenJobId(jobId);
     if (!jobId) {
       setJobState(null);
       setProgress(0);
       setCurrent(0);
       setTotal(0);
       setElapsedSeconds(0);
-      return;
     }
+  }
+
+  useEffect(() => {
+    if (!jobId) return;
 
     let cancelled = false;
     completedRef.current = null;

@@ -1,5 +1,6 @@
 // صفحة شركة لخدمة (أسنان/بصريات/علاج طبيعي): مكوّن واحد تُحدَّد خصوصية كل خدمة فيه بـ cfg (انظر configs.ts).
 // أي تعديل هنا يسري على الخدمات الثلاث معًا. الفروسية لها صفحتها الخاصة (فئات حركة مستقلة).
+import { ServiceAddTransactionButton } from "@/components/service-add-transaction-button";
 import { redirect } from "next/navigation";
 import { getCappedWindow, getFiscalYear } from "@/lib/insurance/fiscal-year";
 import { notFound } from "next/navigation";
@@ -783,7 +784,8 @@ export async function ServiceCompanyPage({
                   )}
 
                   {canAddManualTransaction && (
-                    <cfg.AddTransactionButton
+                    <ServiceAddTransactionButton
+                      service={cfg.code}
                       companyId={companyId}
                       companyName={company.name}
                       facilities={facilities}
@@ -791,7 +793,7 @@ export async function ServiceCompanyPage({
                       canChooseFacility={!isFacility}
                       copayPercentage={copay}
                       annualCeiling={ceiling}
-                      {...(cfg.settingsProp && cfg.settingsKey ? { [cfg.settingsProp]: company[cfg.settingsKey] } : {})}
+                      dentalSettings={cfg.settingsKey ? company[cfg.settingsKey] : undefined}
                     />
                   )}
                 </div>

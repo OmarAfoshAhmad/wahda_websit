@@ -15,8 +15,7 @@ export type ServiceCompanyConfig = {
   contextLabel: string;
   servicePermission: keyof ManagerPermissions;
   viewPermission: keyof ManagerPermissions;
-  /** اسم خاصية الإعدادات في زر إضافة حركة، ومفتاحها في الشركة. */
-  settingsProp?: string;
+  /** مفتاح إعدادات التصنيفات الفرعية في الشركة (الأسنان فقط). */
   settingsKey?: string;
   /** وسيط تصدير المستفيدين (is_dental…). */
   exportFlag: string;
@@ -27,6 +26,4 @@ export type ServiceCompanyConfig = {
   sessions: boolean;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   DeductForm: ComponentType<any>;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  AddTransactionButton: ComponentType<any>;
 };

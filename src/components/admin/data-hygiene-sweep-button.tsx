@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { Loader2, RefreshCcw, ShieldCheck } from "lucide-react";
 import { ConfirmationModal } from "@/components/ui";
 import {
@@ -72,13 +72,12 @@ export function DataHygieneSweepButton({ counts }: Props) {
     ...ZERO_COUNTS,
     ...(counts ?? {}),
   });
-
-  useEffect(() => {
-    setLiveCounts({
-      ...ZERO_COUNTS,
-      ...(counts ?? {}),
-    });
-  }, [counts]);
+  // عند وصول أعداد جديدة من الخادم نعيد ضبط العرض أثناء التصيير (بدل تأثير يضبط الحالة بعده).
+  const [seenCounts, setSeenCounts] = useState(counts);
+  if (counts !== seenCounts) {
+    setSeenCounts(counts);
+    setLiveCounts({ ...ZERO_COUNTS, ...(counts ?? {}) });
+  }
 
   const runSweep = (mode: DataHygieneMode, dryRun: boolean) => {
     setError(null);

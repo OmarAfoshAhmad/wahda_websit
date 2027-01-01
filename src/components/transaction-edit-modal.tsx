@@ -85,16 +85,16 @@ export function TransactionEditModal({
   const [facilityQuery, setFacilityQuery] = useState(defaultFacilityName);
   const [subCategory, setSubCategory] = useState(transaction.service_category || "DENTAL");
 
-  useEffect(() => {
-    if (!open) return;
-    // إعادة مزامنة القيم عند كل فتح للنافذة حتى تظهر بيانات الحركة الحالية دائمًا.
+  // كل فتح للنافذة يبدأ ببيانات الحركة الحالية (يُستدعى من زر الفتح لا من تأثير).
+  const openDialog = () => {
     setAmount(String(transaction.amount));
     setType(toMovementType(transaction.type));
     setTransactionDate(defaultDate);
     setFacilityQuery(defaultFacilityName);
     setSubCategory(transaction.service_category || "DENTAL");
     setError(null);
-  }, [open, transaction.amount, transaction.type, transaction.service_category, defaultDate, defaultFacilityName]);
+    setOpen(true);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -148,7 +148,7 @@ export function TransactionEditModal({
 
   return (
     <>
-      <Button type="button" variant="outline" className="h-8 px-3 text-xs" onClick={() => setOpen(true)}>
+      <Button type="button" variant="outline" className="h-8 px-3 text-xs" onClick={openDialog}>
         تعديل
       </Button>
 

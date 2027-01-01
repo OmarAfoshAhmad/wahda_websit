@@ -47,9 +47,13 @@ export function ParentCardPatternFixButton({
   useEffect(() => {
     const stored = window.localStorage.getItem(ACTIVE_PARENT_CARD_JOB_KEY);
     if (!stored) return;
+    // استئناف مهمة محفوظة في المتصفح: localStorage غير متاح أثناء التصيير على الخادم،
+    // وقراءته في قيمة ابتدائية تُحدث اختلافًا في hydration، لذلك تُقرأ هنا بعد التركيب.
+    /* eslint-disable react-hooks/set-state-in-effect */
     setJobId(stored);
     setStatusMessage(`تم استئناف متابعة المهمة ${stored} من المتصفح.`);
     setProgress(8);
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
 
   useEffect(() => {

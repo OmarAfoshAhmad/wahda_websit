@@ -11,7 +11,7 @@ import { Card, Badge } from "@/components/ui";
 import Link from "next/link";
 import { ArrowRight, Building2, Users, ShieldCheck, History, Printer, Search, ChevronLeft, ChevronRight, CalendarDays, RotateCcw, FileSpreadsheet, Download } from "lucide-react";
 import { EquestrianDeductForm } from "@/components/equestrian-deduct-form";
-import { EquestrianAddTransactionButton } from "@/components/equestrian-add-transaction-button";
+import { ServiceAddTransactionButton } from "@/components/service-add-transaction-button";
 import { formatDateTripoli } from "@/lib/datetime";
 import { TransactionEditModal } from "@/components/transaction-edit-modal";
 import { BeneficiaryCreateModal } from "@/components/beneficiary-create-modal";
@@ -801,7 +801,8 @@ export default async function EquestrianCompanyPage({
                   )}
 
                   {canAddManualTransaction && (
-                    <EquestrianAddTransactionButton
+                    <ServiceAddTransactionButton
+                      service="EQUESTRIAN"
                       companyId={companyId}
                       companyName={company.name}
                       facilities={facilities}

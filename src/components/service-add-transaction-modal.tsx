@@ -1,20 +1,57 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { X, Search, Loader2, CheckCircle2, AlertCircle, CreditCard, CalendarDays } from "lucide-react";
 import { Button, Input, ConfirmationModal } from "@/components/ui";
 import { formatCurrency } from "@/lib/money";
-import { searchCompanyBeneficiaries, getDentalBeneficiaryDetail } from "@/app/actions/dental";
+import { searchCompanyBeneficiaries as searchDental, getDentalBeneficiaryDetail } from "@/app/actions/dental";
+import { searchCompanyBeneficiaries as searchOptics, getOpticsBeneficiaryDetail } from "@/app/actions/optics";
+import { searchCompanyBeneficiaries as searchPhysiotherapy, getPhysiotherapyBeneficiaryDetail } from "@/app/actions/physiotherapy";
+import { searchCompanyBeneficiaries as searchEquestrian, getEquestrianBeneficiaryDetail } from "@/app/actions/equestrian";
 import { deductBalance } from "@/app/actions/deduction";
+import { EQUESTRIAN_CATEGORIES, EQUESTRIAN_CATEGORY_LABELS, type EquestrianCategory } from "@/lib/constants";
 import { useToast } from "@/components/toast";
 import { useRouter } from "next/navigation";
+
+type BeneficiaryLite = { id: string; name: string; card_number: string };
+type SearchFn = (query: string, companyId: string) => Promise<{ error?: string; items?: BeneficiaryLite[] }>;
+type DetailFn = (id: string, companyId: string) => Promise<{ error?: string; beneficiary?: BeneficiaryLite; yearlyConsumed?: number }>;
+
+/** تصنيفات الأسنان الفرعية وتغطيتها من إعدادات الشركة. */
+type SubCategorySettings = Partial<Record<"ortho" | "implant" | "prosthetics", { enabled?: boolean; coverage?: number | string }>>;
+const DENTAL_SUB_CATEGORIES = [
+  { key: "ortho", value: "DENTAL_ORTHO", label: "تقويم الأسنان" },
+  { key: "implant", value: "DENTAL_IMPLANT", label: "زراعة الأسنان" },
+  { key: "prosthetics", value: "DENTAL_PROSTHETICS", label: "تركيبات الأسنان" },
+] as const;
+
+export type ServiceModalCode = "DENTAL" | "OPTICS" | "PHYSIOTHERAPY" | "EQUESTRIAN";
+type ServiceModalConfig = {
+  /** الاسم داخل الجمل: «سقف X السنوي»، «قيمة فاتورة X». */
+  label: string;
+  /** عنوان النافذة كاملًا. */
+  title: string;
+  /** العلاج الطبيعي بعدد الجلسات بلا نسب تغطية؛ غيره بالدينار ونسبة تحمّل. */
+  sessions: boolean;
+  amountLabel: string;
+  search: SearchFn;
+  detail: DetailFn;
+};
+
+export const SERVICE_MODAL_CONFIGS: Record<ServiceModalCode, ServiceModalConfig> = {
+  DENTAL: { label: "الأسنان", title: "إضافة حركة أسنان يدوية", sessions: false, amountLabel: "قيمة فاتورة الأسنان", search: searchDental, detail: getDentalBeneficiaryDetail },
+  OPTICS: { label: "البصريات", title: "إضافة حركة بصريات يدوية", sessions: false, amountLabel: "قيمة فاتورة البصريات", search: searchOptics, detail: getOpticsBeneficiaryDetail },
+  PHYSIOTHERAPY: { label: "العلاج الطبيعي", title: "إضافة حركة علاج طبيعي يدوية", sessions: true, amountLabel: "عدد جلسات العلاج الطبيعي", search: searchPhysiotherapy, detail: getPhysiotherapyBeneficiaryDetail },
+  EQUESTRIAN: { label: "الفروسية", title: "إضافة حركة فروسية يدوية", sessions: false, amountLabel: "قيمة فاتورة الفروسية", search: searchEquestrian, detail: getEquestrianBeneficiaryDetail },
+};
 
 interface FacilityOption {
   id: string;
   name: string;
 }
 
-interface Props {
+export interface ServiceAddTransactionModalProps {
+  service: ServiceModalCode;
   isOpen: boolean;
   onClose: () => void;
   companyId: string;
@@ -24,11 +61,21 @@ interface Props {
   canChooseFacility: boolean;
   copayPercentage: number;
   annualCeiling: number | null;
-  dentalSettings: any;
+  /** إعدادات تصنيفات الأسنان (للأسنان فقط). */
+  dentalSettings?: SubCategorySettings | null;
 }
 
-export function DentalAddTransactionModal({
-  isOpen,
+const todayTripoli = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Tripoli", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+
+/** النافذة لا تُركَّب وهي مغلقة، فتبدأ كل فتحة بحالة نظيفة بلا تأثير إعادة ضبط. */
+export function ServiceAddTransactionModal(props: ServiceAddTransactionModalProps) {
+  if (!props.isOpen) return null;
+  return <ServiceAddTransactionDialog {...props} />;
+}
+
+function ServiceAddTransactionDialog({
+  service,
   onClose,
   companyId,
   companyName,
@@ -38,21 +85,26 @@ export function DentalAddTransactionModal({
   copayPercentage,
   annualCeiling,
   dentalSettings,
-}: Props) {
+}: ServiceAddTransactionModalProps) {
+  const cfg = SERVICE_MODAL_CONFIGS[service];
   const toast = useToast();
   const router = useRouter();
+  const unit = cfg.sessions ? "جلسة" : "د.ل";
 
   // Search state
   const [searchInput, setSearchInput] = useState("");
-  const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [suggestions, setSuggestions] = useState<BeneficiaryLite[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [searching, setSearching] = useState(false);
 
-  // Selected Beneficiary details
-  const [beneficiary, setBeneficiary] = useState<any | null>(null);
+  // Selected beneficiary details
+  const [beneficiary, setBeneficiary] = useState<BeneficiaryLite | null>(null);
   const [yearlyConsumed, setYearlyConsumed] = useState(0);
 
+  const [selectedFacilityId, setSelectedFacilityId] = useState(defaultFacilityId);
+  const selectedFacilityName = facilities.find((f) => f.id === selectedFacilityId)?.name ?? "";
+  // نص البحث عن المرفق يُستعمل أثناء الكتابة فقط؛ وعند الإغلاق يظهر اسم المرفق المختار.
   const [facilitySearch, setFacilitySearch] = useState("");
   const [showFacilityDropdown, setShowFacilityDropdown] = useState(false);
   const facilityDropdownRef = useRef<HTMLDivElement>(null);
@@ -61,25 +113,11 @@ export function DentalAddTransactionModal({
 
   // Form inputs
   const [amount, setAmount] = useState("");
-  const [subCategory, setSubCategory] = useState("DENTAL");
-  const [selectedFacilityId, setSelectedFacilityId] = useState(defaultFacilityId);
-  const [transactionDate, setTransactionDate] = useState(() => {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Africa/Tripoli",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
-  });
-
-  const [maxDate] = useState(() => {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Africa/Tripoli",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
-  });
+  const [subCategory, setSubCategory] = useState<string>(service);
+  // الفروسية تُسجَّل على نوع خدمة (طوارئ أو إيواء وعمليات) وسقف لكل نوع يطبّقه الخادم.
+  const [equestrianCategory, setEquestrianCategory] = useState<EquestrianCategory>(EQUESTRIAN_CATEGORIES.EMERGENCY);
+  const [transactionDate, setTransactionDate] = useState(todayTripoli);
+  const [maxDate] = useState(todayTripoli);
 
   const [showConfirm, setShowConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -87,44 +125,6 @@ export function DentalAddTransactionModal({
   const [success, setSuccess] = useState<string | null>(null);
 
   const searchBoxRef = useRef<HTMLDivElement>(null);
-
-  // Reset modal state
-  const resetForm = useCallback(() => {
-    setSearchInput("");
-    setSuggestions([]);
-    setShowSuggestions(false);
-    setBeneficiary(null);
-    setYearlyConsumed(0);
-    setAmount("");
-    setSubCategory("DENTAL");
-    setSelectedFacilityId(defaultFacilityId);
-    setShowConfirm(false);
-    setError(null);
-    setSuccess(null);
-    const defaultFac = facilities.find((f) => f.id === defaultFacilityId);
-    setFacilitySearch(defaultFac ? defaultFac.name : "");
-    setShowFacilityDropdown(false);
-  }, [defaultFacilityId, facilities]);
-
-  // Reset when closed/opened
-  useEffect(() => {
-    if (!isOpen) {
-      resetForm();
-    } else {
-      const defaultFac = facilities.find((f) => f.id === defaultFacilityId);
-      setFacilitySearch(defaultFac ? defaultFac.name : "");
-    }
-  }, [isOpen, resetForm, defaultFacilityId, facilities]);
-
-  // Synchronize facilitySearch text with selectedFacilityId when dropdown closes or on load
-  useEffect(() => {
-    if (!showFacilityDropdown) {
-      const activeFac = facilities.find((f) => f.id === selectedFacilityId);
-      if (activeFac) {
-        setFacilitySearch(activeFac.name);
-      }
-    }
-  }, [showFacilityDropdown, selectedFacilityId, facilities]);
 
   // Click outside to close suggestions dropdown & facility dropdown
   useEffect(() => {
@@ -151,7 +151,7 @@ export function DentalAddTransactionModal({
     const timer = setTimeout(async () => {
       setSuggestionLoading(true);
       try {
-        const res = await searchCompanyBeneficiaries(q, companyId);
+        const res = await cfg.search(q, companyId);
         if (cancelled) return;
         setSuggestionLoading(false);
         if (res.error || !Array.isArray(res.items)) {
@@ -171,7 +171,7 @@ export function DentalAddTransactionModal({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [searchInput, companyId, beneficiary]);
+  }, [searchInput, companyId, beneficiary, cfg]);
 
   const loadBeneficiaryDetails = async (benId: string) => {
     setSearching(true);
@@ -180,7 +180,7 @@ export function DentalAddTransactionModal({
     setShowConfirm(false);
 
     try {
-      const res = await getDentalBeneficiaryDetail(benId, companyId);
+      const res = await cfg.detail(benId, companyId);
       setSearching(false);
 
       if (res.error || !res.beneficiary) {
@@ -198,10 +198,6 @@ export function DentalAddTransactionModal({
     }
   };
 
-  const handleSelectSuggestion = (item: any) => {
-    void loadBeneficiaryDetails(item.id);
-  };
-
   const handleSearchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const candidate = searchInput.trim();
@@ -214,7 +210,7 @@ export function DentalAddTransactionModal({
     setShowConfirm(false);
 
     try {
-      const searchResults = await searchCompanyBeneficiaries(candidate, companyId);
+      const searchResults = await cfg.search(candidate, companyId);
       if (searchResults.error || !searchResults.items || searchResults.items.length === 0) {
         setSearching(false);
         setError("المستفيد غير موجود في هذه الشركة");
@@ -237,36 +233,27 @@ export function DentalAddTransactionModal({
   const amountNum = parseFloat(amount) || 0;
   const hasAmount = amountNum > 0;
 
-  const settings = dentalSettings || null;
-
-  let categoryCoverage = 100 - copayPercentage; // default coverage
-  if (subCategory === "DENTAL_ORTHO" && settings?.ortho?.enabled) {
-    categoryCoverage = Number(settings.ortho.coverage);
-  } else if (subCategory === "DENTAL_IMPLANT" && settings?.implant?.enabled) {
-    categoryCoverage = Number(settings.implant.coverage);
-  } else if (subCategory === "DENTAL_PROSTHETICS" && settings?.prosthetics?.enabled) {
-    categoryCoverage = Number(settings.prosthetics.coverage);
-  }
-
-  const effectiveCopayPercentage = 100 - categoryCoverage;
-  const copayFactor = effectiveCopayPercentage / 100;
-  const originalCompanyShare = amountNum * (1 - copayFactor);
-
   const remainingCeiling = annualCeiling !== null ? Math.max(0, annualCeiling - yearlyConsumed) : null;
   const remaining = remainingCeiling !== null ? remainingCeiling : Infinity;
-
-  const actualCompanyShare = annualCeiling === null
-    ? originalCompanyShare
-    : Math.min(originalCompanyShare, remaining);
-  const actualPatientShare = amountNum - actualCompanyShare;
-
   const isCeilingExhausted = annualCeiling !== null && remaining <= 0;
-  const isPartial = annualCeiling !== null && originalCompanyShare > remaining && remaining > 0;
+
+  // الأسنان: تغطية التصنيف المختار؛ غيرها التغطية العامة. العلاج الطبيعي بلا تغطية مالية.
+  const subSettings = service === "DENTAL" ? dentalSettings : null;
+  const picked = DENTAL_SUB_CATEGORIES.find((item) => item.value === subCategory);
+  const pickedSettings = picked ? subSettings?.[picked.key] : undefined;
+  const categoryCoverage = pickedSettings?.enabled ? Number(pickedSettings.coverage) : 100 - copayPercentage;
+  const originalCompanyShare = amountNum * (categoryCoverage / 100);
+  const actualCompanyShare = annualCeiling === null ? originalCompanyShare : Math.min(originalCompanyShare, remaining);
+  const actualPatientShare = amountNum - actualCompanyShare;
+  const exceededSessions = annualCeiling === null ? 0 : Math.max(0, amountNum - remaining);
+  const isPartial = cfg.sessions
+    ? exceededSessions > 0 && remaining > 0
+    : annualCeiling !== null && originalCompanyShare > remaining && remaining > 0;
 
   const handleSubmit = async () => {
     if (!beneficiary || !amount) return;
-    const amountNum = parseFloat(amount);
-    if (isNaN(amountNum) || amountNum <= 0) return;
+    const amountToSend = parseFloat(amount);
+    if (isNaN(amountToSend) || amountToSend <= 0) return;
 
     if (!transactionDate) {
       setError("تاريخ الحركة مطلوب");
@@ -280,9 +267,10 @@ export function DentalAddTransactionModal({
       const res = await deductBalance({
         beneficiary_id: beneficiary.id,
         card_number: beneficiary.card_number,
-        amount: amountNum,
-        type: "DENTAL",
-        dentalSubCategory: subCategory,
+        amount: amountToSend,
+        type: service,
+        ...(service === "DENTAL" ? { dentalSubCategory: subCategory } : {}),
+        ...(service === "EQUESTRIAN" ? { equestrianSubCategory: equestrianCategory } : {}),
         transactionDate: new Date(`${transactionDate}T12:00:00.000Z`),
         facilityId: selectedFacilityId,
         requestId: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`,
@@ -296,8 +284,8 @@ export function DentalAddTransactionModal({
         toast.error(res.error);
       } else {
         setSuccess("تمت إضافة الحركة اليدوية بنجاح");
-        toast.success(`تم تسجيل خصم يدوي بقيمة ${amountNum.toLocaleString("ar-LY")} د.ل بنجاح!`);
-        
+        toast.success(`تم تسجيل خصم يدوي بقيمة ${amountToSend.toLocaleString("ar-LY")} ${unit} بنجاح!`);
+
         router.refresh();
         setTimeout(() => {
           onClose();
@@ -310,7 +298,15 @@ export function DentalAddTransactionModal({
     }
   };
 
-  if (!isOpen) return null;
+  const openFacilityDropdown = () => {
+    setShowFacilityDropdown(true);
+    if (facilityInputRef.current) {
+      const rect = facilityInputRef.current.getBoundingClientRect();
+      setDropdownPos({ top: rect.bottom + 4, left: rect.left, width: rect.width });
+    }
+  };
+
+  const matchingFacilities = facilities.filter((fac) => fac.name.toLowerCase().includes(facilitySearch.toLowerCase()));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -322,7 +318,7 @@ export function DentalAddTransactionModal({
         {/* Header */}
         <div className="flex items-start justify-between border-b border-slate-100 dark:border-slate-800 pb-3 mb-4">
           <div>
-            <h3 className="text-lg font-black text-slate-900 dark:text-white">إضافة حركة أسنان يدوية</h3>
+            <h3 className="text-lg font-black text-slate-900 dark:text-white">{cfg.title}</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{companyName}</p>
           </div>
           <button
@@ -376,22 +372,22 @@ export function DentalAddTransactionModal({
 
                 <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                   <div>
-                    <span className="text-slate-400 block mb-0.5">سقف الأسنان السنوي:</span>
+                    <span className="text-slate-400 block mb-0.5">سقف {cfg.label} السنوي:</span>
                     <span className="font-black text-slate-800 dark:text-slate-205">
-                      {annualCeiling === null ? "مفتوح" : `${formatCurrency(annualCeiling)} د.ل`}
+                      {annualCeiling === null ? "مفتوح" : `${formatCurrency(annualCeiling)} ${unit}`}
                     </span>
                   </div>
                   <div>
                     <span className="text-slate-400 block mb-0.5">المستهلك هذا العام:</span>
                     <span className="font-black text-teal-600">
-                      {formatCurrency(yearlyConsumed)} د.ل
+                      {formatCurrency(yearlyConsumed)} {unit}
                     </span>
                   </div>
                   {annualCeiling !== null && (
                     <div>
                       <span className="text-slate-400 block mb-0.5">السقف المتبقي:</span>
                       <span className="font-black text-amber-600">
-                        {formatCurrency(remainingCeiling ?? 0)} د.ل
+                        {formatCurrency(remainingCeiling ?? 0)} {unit}
                       </span>
                     </div>
                   )}
@@ -405,11 +401,7 @@ export function DentalAddTransactionModal({
                     value={searchInput}
                     onChange={(e) => {
                       setSearchInput(e.target.value);
-                      if (e.target.value.trim().length < 2) {
-                        setShowSuggestions(false);
-                      } else {
-                        setShowSuggestions(true);
-                      }
+                      setShowSuggestions(e.target.value.trim().length >= 2);
                     }}
                     onFocus={() => searchInput.trim().length >= 2 && setShowSuggestions(true)}
                     placeholder="أدخل رقم البطاقة أو اسم المستفيد للبحث وتحديده أولاً..."
@@ -440,7 +432,7 @@ export function DentalAddTransactionModal({
                             key={item.id}
                             type="button"
                             className="flex w-full items-center justify-between border-b border-slate-100 dark:border-slate-800 px-3 py-2 text-right hover:bg-slate-50 dark:hover:bg-slate-800 last:border-b-0"
-                            onClick={() => handleSelectSuggestion(item)}
+                            onClick={() => void loadBeneficiaryDetails(item.id)}
                           >
                             <div>
                               <p className="text-xs font-bold text-slate-900 dark:text-white">{item.name}</p>
@@ -475,22 +467,14 @@ export function DentalAddTransactionModal({
                   <Input
                     ref={facilityInputRef}
                     type="text"
-                    value={facilitySearch}
+                    value={showFacilityDropdown ? facilitySearch : selectedFacilityName}
                     onChange={(e) => {
                       setFacilitySearch(e.target.value);
-                      setShowFacilityDropdown(true);
-                      // Recalculate position on every keystroke
-                      if (facilityInputRef.current) {
-                        const rect = facilityInputRef.current.getBoundingClientRect();
-                        setDropdownPos({ top: rect.bottom + 4, left: rect.left, width: rect.width });
-                      }
+                      openFacilityDropdown();
                     }}
                     onFocus={() => {
-                      setShowFacilityDropdown(true);
-                      if (facilityInputRef.current) {
-                        const rect = facilityInputRef.current.getBoundingClientRect();
-                        setDropdownPos({ top: rect.bottom + 4, left: rect.left, width: rect.width });
-                      }
+                      setFacilitySearch(selectedFacilityName);
+                      openFacilityDropdown();
                     }}
                     placeholder="ابحث عن المرفق الصحي..."
                     className="h-11 text-sm font-bold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus-visible:ring-teal-500/30"
@@ -498,7 +482,7 @@ export function DentalAddTransactionModal({
                 </div>
               ) : (
                 <div className="flex h-11 w-full items-center rounded-md border border-slate-200 bg-slate-50 dark:bg-slate-800 dark:border-slate-700 px-3 text-sm text-slate-500 font-bold">
-                  {facilities.find((f) => f.id === selectedFacilityId)?.name || "مرفق غير معروف"}
+                  {selectedFacilityName || "مرفق غير معروف"}
                 </div>
               )}
             </div>
@@ -528,7 +512,7 @@ export function DentalAddTransactionModal({
             {/* Amount Input */}
             <div className="space-y-1.5">
               <label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 dark:text-slate-500">
-                قيمة فاتورة الأسنان
+                {cfg.amountLabel}
               </label>
               <div className="relative">
                 <div className="absolute right-3 top-1/2 -translate-y-1/2 text-teal-600 dark:text-teal-400">
@@ -536,7 +520,7 @@ export function DentalAddTransactionModal({
                 </div>
                 <Input
                   type="number"
-                  step="0.25"
+                  step={cfg.sessions ? "1" : "0.25"}
                   min="0"
                   placeholder="0.00"
                   className="h-11 pr-10 text-base font-black focus-visible:ring-teal-500/30 dark:bg-slate-900"
@@ -547,36 +531,53 @@ export function DentalAddTransactionModal({
                   }}
                 />
                 <div className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-black text-slate-400">
-                  د.ل
+                  {unit}
                 </div>
               </div>
             </div>
 
+            {/* Equestrian category */}
+            {service === "EQUESTRIAN" && (
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 dark:text-slate-500">
+                  نوع خدمة الفروسية
+                </label>
+                <select
+                  className="flex h-11 w-full rounded-md border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 px-3 py-2 text-sm font-bold text-slate-900 focus-visible:outline-none focus-visible:border-teal-500 focus-visible:ring-2 focus-visible:ring-teal-500/30"
+                  value={equestrianCategory}
+                  onChange={(e) => {
+                    setEquestrianCategory(e.target.value as EquestrianCategory);
+                    setShowConfirm(false);
+                  }}
+                >
+                  {Object.values(EQUESTRIAN_CATEGORIES).map((value) => (
+                    <option key={value} value={value}>{EQUESTRIAN_CATEGORY_LABELS[value]}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {/* Dental Subcategory Input */}
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 dark:text-slate-500">
-                تصنيف خدمة الأسنان
-              </label>
-              <select
-                className="flex h-11 w-full rounded-md border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 px-3 py-2 text-sm font-bold text-slate-900 focus-visible:outline-none focus-visible:border-teal-500 focus-visible:ring-2 focus-visible:ring-teal-500/30"
-                value={subCategory}
-                onChange={(e) => {
-                  setSubCategory(e.target.value);
-                  setShowConfirm(false);
-                }}
-              >
-                <option value="DENTAL">خدمات أسنان عامة ({100 - copayPercentage}% تغطية)</option>
-                {settings?.ortho?.enabled && (
-                  <option value="DENTAL_ORTHO">تقويم الأسنان ({settings.ortho.coverage}% تغطية)</option>
-                )}
-                {settings?.implant?.enabled && (
-                  <option value="DENTAL_IMPLANT">زراعة الأسنان ({settings.implant.coverage}% تغطية)</option>
-                )}
-                {settings?.prosthetics?.enabled && (
-                  <option value="DENTAL_PROSTHETICS">تركيبات الأسنان ({settings.prosthetics.coverage}% تغطية)</option>
-                )}
-              </select>
-            </div>
+            {service === "DENTAL" && (
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 dark:text-slate-500">
+                  تصنيف خدمة الأسنان
+                </label>
+                <select
+                  className="flex h-11 w-full rounded-md border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 px-3 py-2 text-sm font-bold text-slate-900 focus-visible:outline-none focus-visible:border-teal-500 focus-visible:ring-2 focus-visible:ring-teal-500/30"
+                  value={subCategory}
+                  onChange={(e) => {
+                    setSubCategory(e.target.value);
+                    setShowConfirm(false);
+                  }}
+                >
+                  <option value="DENTAL">خدمات أسنان عامة ({100 - copayPercentage}% تغطية)</option>
+                  {DENTAL_SUB_CATEGORIES.map((item) => subSettings?.[item.key]?.enabled && (
+                    <option key={item.value} value={item.value}>{item.label} ({subSettings[item.key]?.coverage}% تغطية)</option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           {/* 3. Calculations Preview */}
@@ -594,26 +595,32 @@ export function DentalAddTransactionModal({
                 </p>
               ) : isCeilingExhausted ? (
                 <div className="text-center py-2">
-                  <p className="font-black text-red-700 dark:text-red-400">انتهى السقف السنوي لخدمات الأسنان</p>
+                  <p className="font-black text-red-700 dark:text-red-400">انتهى السقف السنوي لخدمات {cfg.label}</p>
                   <p className="text-xs text-red-600 dark:text-red-500 mt-1">لا يمكن إجراء اقتطاع</p>
                 </div>
               ) : (
                 <>
                   {isPartial && (
                     <div className="text-[10px] font-bold text-amber-700 dark:text-amber-400 bg-amber-100/50 dark:bg-amber-900/30 rounded px-2.5 py-1 flex items-center gap-1">
-                      ⚠️ سقف الأسنان غير كافٍ لتغطية كامل حصة الشركة. سيتم تطبيق تغطية جزئية.
+                      {cfg.sessions
+                        ? `⚠️ العدد المطلوب يزيد عن المتبقي بمقدار ${exceededSessions.toLocaleString("ar-LY")} جلسة.`
+                        : `⚠️ سقف ${cfg.label} غير كافٍ لتغطية كامل حصة الشركة. سيتم تطبيق تغطية جزئية.`}
                     </div>
                   )}
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <p className="text-[9px] font-black text-slate-400 uppercase tracking-wider">على الشركة</p>
-                      <p className="text-2xl font-black text-teal-700 dark:text-teal-400 leading-tight">{formatCurrency(actualCompanyShare)}</p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">د.ل</p>
+                      <p className="text-[9px] font-black text-slate-400 uppercase tracking-wider">{cfg.sessions ? "الجلسات المطلوبة" : "على الشركة"}</p>
+                      <p className="text-2xl font-black text-teal-700 dark:text-teal-400 leading-tight">
+                        {cfg.sessions ? amountNum.toLocaleString("ar-LY") : formatCurrency(actualCompanyShare)}
+                      </p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">{unit}</p>
                     </div>
                     <div className="border-r border-slate-200 dark:border-slate-800 pr-4">
-                      <p className="text-[9px] font-black text-slate-400 uppercase tracking-wider">على المؤمن (كاش)</p>
-                      <p className="text-2xl font-black text-amber-600 dark:text-amber-400 leading-tight">{formatCurrency(actualPatientShare)}</p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">د.ل</p>
+                      <p className="text-[9px] font-black text-slate-400 uppercase tracking-wider">{cfg.sessions ? "المتبقي قبل التسجيل" : "على المؤمن (كاش)"}</p>
+                      <p className="text-2xl font-black text-amber-600 dark:text-amber-400 leading-tight">
+                        {cfg.sessions ? (remaining === Infinity ? "∞" : remaining.toLocaleString("ar-LY")) : formatCurrency(actualPatientShare)}
+                      </p>
+                      <p className="text-[10px] text-slate-400 mt-0.5">{unit}</p>
                     </div>
                   </div>
                 </>
@@ -648,44 +655,39 @@ export function DentalAddTransactionModal({
         isOpen={showConfirm}
         onClose={() => !submitting && setShowConfirm(false)}
         onConfirm={handleSubmit}
-        title="السقف السنوي لا يكفي — تحميل نقدي على المؤمَّن"
-        description={`سقف الأسنان المتبقي لـ ${beneficiary?.name ?? "المستفيد"} لا يكفي لتغطية كامل حصة الشركة عن هذه الفاتورة. ستتحمل الشركة ${formatCurrency(actualCompanyShare)} د.ل فقط (كامل الباقي من السقف)، وسيُحمَّل المؤمَّن نقداً مبلغ ${formatCurrency(actualPatientShare)} د.ل من إجمالي ${formatCurrency(amountNum)} د.ل. تأكد من إبلاغ المؤمَّن والحصول على موافقته قبل المتابعة.`}
-        confirmLabel="نعم، أبلغت المؤمَّن ووافق — أكمل الخصم"
+        title={cfg.sessions ? "عدد الجلسات المطلوب يتجاوز السقف المتبقي" : "السقف السنوي لا يكفي — تحميل نقدي على المؤمَّن"}
+        description={cfg.sessions
+          ? `السقف المتبقي لـ ${beneficiary?.name ?? "المستفيد"} هو ${remaining === Infinity ? "غير محدود" : `${remaining.toLocaleString("ar-LY")} جلسة`}، بينما المطلوب تسجيله ${amountNum.toLocaleString("ar-LY")} جلسة — أي بزيادة ${exceededSessions.toLocaleString("ar-LY")} جلسة عن الرصيد المتاح. تأكد من مراجعة هذا التجاوز قبل المتابعة.`
+          : `سقف ${cfg.label} المتبقي لـ ${beneficiary?.name ?? "المستفيد"} لا يكفي لتغطية كامل حصة الشركة عن هذه الفاتورة. ستتحمل الشركة ${formatCurrency(actualCompanyShare)} د.ل فقط (كامل الباقي من السقف)، وسيُحمَّل المؤمَّن نقداً مبلغ ${formatCurrency(actualPatientShare)} د.ل من إجمالي ${formatCurrency(amountNum)} د.ل. تأكد من إبلاغ المؤمَّن والحصول على موافقته قبل المتابعة.`}
+        confirmLabel={cfg.sessions ? "نعم، أؤكد رغم التجاوز — أكمل التسجيل" : "نعم، أبلغت المؤمَّن ووافق — أكمل الخصم"}
         cancelLabel="إلغاء"
         variant="warning"
         isLoading={submitting}
         error={error}
       />
 
-      {/* Fixed-position facility dropdown portal — renders outside modal overflow */}
+      {/* Fixed-position facility dropdown — renders outside modal overflow */}
       {showFacilityDropdown && dropdownPos && (
         <div
           ref={facilityDropdownRef}
           className="fixed z-[100] rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl text-right"
           style={{ top: dropdownPos.top, left: dropdownPos.left, width: dropdownPos.width }}
         >
-          {facilities
-            .filter((fac) =>
-              fac.name.toLowerCase().includes(facilitySearch.toLowerCase())
-            )
-            .map((fac) => (
-              <button
-                key={fac.id}
-                type="button"
-                className="flex w-full items-center justify-between border-b border-slate-100 dark:border-slate-800 px-3 py-2.5 text-right hover:bg-slate-50 dark:hover:bg-slate-800 last:border-b-0 text-sm font-bold text-slate-800 dark:text-slate-100 transition-colors"
-                onClick={() => {
-                  setSelectedFacilityId(fac.id);
-                  setFacilitySearch(fac.name);
-                  setShowFacilityDropdown(false);
-                  setShowConfirm(false);
-                }}
-              >
-                <span>{fac.name}</span>
-              </button>
-            ))}
-          {facilities.filter((fac) =>
-            fac.name.toLowerCase().includes(facilitySearch.toLowerCase())
-          ).length === 0 && (
+          {matchingFacilities.map((fac) => (
+            <button
+              key={fac.id}
+              type="button"
+              className="flex w-full items-center justify-between border-b border-slate-100 dark:border-slate-800 px-3 py-2.5 text-right hover:bg-slate-50 dark:hover:bg-slate-800 last:border-b-0 text-sm font-bold text-slate-800 dark:text-slate-100 transition-colors"
+              onClick={() => {
+                setSelectedFacilityId(fac.id);
+                setShowFacilityDropdown(false);
+                setShowConfirm(false);
+              }}
+            >
+              <span>{fac.name}</span>
+            </button>
+          ))}
+          {matchingFacilities.length === 0 && (
             <div className="px-3 py-2 text-xs text-slate-500">
               لا توجد نتائج مطابقة
             </div>
