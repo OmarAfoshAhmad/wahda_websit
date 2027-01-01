@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { hasPermission, requireActiveFacilitySession } from "@/lib/session-guard";
 import prisma from "@/lib/prisma";
+import { facilityIdsFor } from "@/lib/facility-group";
 import ExcelJS from "exceljs";
 import { Prisma } from "@prisma/client";
 import { getServiceAlias } from "@/lib/service-aliases";
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
 
   const isFacility = session.role === "FACILITY" || (!session.is_admin && !session.is_manager && !session.is_employee);
   if (isFacility) {
-    where.facility_id = session.id;
+    where.facility_id = { in: await facilityIdsFor(session, facilityFilter) };
   } else if (facilityFilter) {
     const matchedFacility = await prisma.facility.findFirst({
       where: { deleted_at: null, OR: [{ id: facilityFilter }, { name: facilityFilter }] },

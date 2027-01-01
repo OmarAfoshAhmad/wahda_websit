@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Building2, Search, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui";
 import prisma from "@/lib/prisma";
+import { facilityGroupOf } from "@/lib/facility-group";
 import type { Session } from "@/lib/auth";
 import { canAccessAdmin } from "@/lib/permissions";
 import { getPharmacyCompanyIds } from "@/lib/pharmacy/company-access";
@@ -28,7 +29,9 @@ export async function PharmacyTransactionsSection({ session, params, basePath, h
 }) {
   const staff = canAccessAdmin(session);
   const allowedCompanyIds = await getPharmacyCompanyIds(session);
-  const { filtered, deletedView, where } = buildDispenseWhere(params, { allowedCompanyIds, facilityId: staff ? null : session.id });
+  const group = staff ? null : await facilityGroupOf(session);
+  const groupIds = group ? group.map((member) => member.id) : null;
+  const { filtered, deletedView, where } = buildDispenseWhere(params, { allowedCompanyIds, facilityIds: groupIds });
   const page = Math.max(1, Number(params.page) || 1);
 
   const [total, deletedCount, sums, rows, facilities] = await Promise.all([
@@ -52,7 +55,7 @@ export async function PharmacyTransactionsSection({ session, params, basePath, h
         items: { orderBy: { sequence: "asc" }, select: { sequence: true, price: true, company_share: true, patient_share: true, drug: { select: { name: true } } } },
       },
     }),
-    staff ? prisma.facility.findMany({ where: { deleted_at: null, pharmacy_dispenses: { some: {} } }, select: { name: true }, orderBy: { name: "asc" } }) : Promise.resolve([]),
+    staff ? prisma.facility.findMany({ where: { deleted_at: null, pharmacy_dispenses: { some: {} } }, select: { name: true }, orderBy: { name: "asc" } }) : Promise.resolve(group && group.length > 1 ? group : []),
   ]);
 
   const today = getTripoliDayWindow(new Date());
@@ -98,10 +101,10 @@ export async function PharmacyTransactionsSection({ session, params, basePath, h
             <Search className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
             <input type="text" name="q" defaultValue={params.q ?? ""} placeholder="ابحث باسم المستفيد أو رقم البطاقة..." className={`${FIELD} w-full pr-9 pl-3`} />
           </div>
-          {staff && (
+          {(staff || facilities.length > 1) && (
             <div className="relative w-52 shrink-0">
               <Building2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
-              <input type="text" name="facility" defaultValue={params.facility ?? ""} placeholder="كل الصيدليات" list="pharmacy-facilities" autoComplete="off" className={`${FIELD} w-full pr-9 pl-3`} />
+              <input type="text" name="facility" defaultValue={params.facility ?? ""} placeholder={staff ? "كل الصيدليات" : "كل الفروع"} list="pharmacy-facilities" autoComplete="off" className={`${FIELD} w-full pr-9 pl-3`} />
               <datalist id="pharmacy-facilities">{facilities.map((facility) => <option key={facility.name} value={facility.name} />)}</datalist>
             </div>
           )}

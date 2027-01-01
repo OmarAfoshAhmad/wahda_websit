@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { notFound } from "next/navigation";
 import prisma from "@/lib/prisma";
+import { facilityIdsFor } from "@/lib/facility-group";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
 import { formatDateTripoli } from "@/lib/datetime";
 import { BackButton } from "@/components/back-button";
@@ -66,7 +67,7 @@ export default async function DentalCompanyPrintPage({
     company_id: companyId,
     type: "DENTAL",
     is_cancelled: false,
-    ...(isFacility ? { facility_id: session.id } : resolvedFacilityId ? { facility_id: resolvedFacilityId } : {}),
+    ...(isFacility ? { facility_id: { in: await facilityIdsFor(session, facilityFilter) } } : resolvedFacilityId ? { facility_id: resolvedFacilityId } : {}),
   };
 
   if (searchQuery) {

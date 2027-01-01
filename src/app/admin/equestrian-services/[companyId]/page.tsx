@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCappedWindow, getFiscalYear } from "@/lib/insurance/fiscal-year";
 import { notFound } from "next/navigation";
 import prisma from "@/lib/prisma";
+import { facilityGroupOf } from "@/lib/facility-group";
 import { beneficiaryListSearchSql } from "@/lib/beneficiary-search";
 import { Prisma } from "@prisma/client";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
@@ -116,9 +117,11 @@ export default async function EquestrianCompanyPage({
   // الإدارة والمشرف يحتاج قائمة المرافق الكاملة للاقتطاع ولفلترة كشف الحركات
   const facilities: Array<{ id: string; name: string }> = !isFacility
     ? await prisma.facility.findMany({ where: { deleted_at: null }, select: { id: true, name: true }, orderBy: { name: "asc" } })
-    : [{ id: session.id, name: session.name }];
+    : await facilityGroupOf(session);
 
-  const selectedFacility = !isFacility ? facilities.find((f) => f.id === facilityFilter || f.name === facilityFilter) : undefined;
+  // المرفق الرئيسي يفلتر بين فروعه؛ الفرع وحده لا فلتر عنده.
+  const hasBranchFilter = isFacility && facilities.length > 1;
+  const selectedFacility = !isFacility || hasBranchFilter ? facilities.find((f) => f.id === facilityFilter || f.name === facilityFilter) : undefined;
   const facilityFilterInputValue = selectedFacility?.name ?? facilityFilter;
 
   const where: any = {
@@ -126,7 +129,7 @@ export default async function EquestrianCompanyPage({
     type: "EQUESTRIAN",
     is_cancelled: false,
     policy_period: { status: "ACTIVE" },
-    ...(isFacility ? { facility_id: session.id } : selectedFacility ? { facility_id: selectedFacility.id } : {}),
+    ...(isFacility ? { facility_id: { in: selectedFacility ? [selectedFacility.id] : facilities.map((f) => f.id) } } : selectedFacility ? { facility_id: selectedFacility.id } : {}),
   };
   if (categoryFilter !== "all") where.service_category = categoryFilter;
 
@@ -676,14 +679,14 @@ export default async function EquestrianCompanyPage({
                     className="flex h-10 w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pr-9 pl-3 py-2 text-sm font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/30"
                   />
                 </div>
-                {!isFacility && (
+                {(!isFacility || hasBranchFilter) && (
                   <div className="relative w-40 shrink-0">
                     <Building2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
                     <input
                       type="text"
                       name="facility"
                       defaultValue={facilityFilterInputValue}
-                      placeholder="كل المرافق"
+                      placeholder={isFacility ? "كل الفروع" : "كل المرافق"}
                       list="facilities-list-equestrian-company"
                       autoComplete="off"
                       className="flex h-10 w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pr-9 pl-3 py-2 text-sm font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/30"

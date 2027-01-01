@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   if (!session.is_admin && !hasPermission(session, "export_data")) return NextResponse.json({ error: "لا تملك صلاحية التصدير" }, { status: 403 });
 
   const params = Object.fromEntries(new URL(request.url).searchParams) as DispenseFilterParams;
-  const { where, deletedView } = buildDispenseWhere(params, { allowedCompanyIds: await getPharmacyCompanyIds(session), facilityId: null });
+  const { where, deletedView } = buildDispenseWhere(params, { allowedCompanyIds: await getPharmacyCompanyIds(session), facilityIds: null });
   const rows = await prisma.pharmacyDispense.findMany({
     where, orderBy: { created_at: "asc" }, take: MAX_ROWS,
     select: {

@@ -13,7 +13,7 @@ export default async function ArchivePage() {
   if (!access) redirect("/dashboard");
   // المرفق لا يرى إلا وثائق له فيها حركات (وعددها)، ويسمّيها «حركات + اسم الوثيقة».
   const counts = access.facilityId
-    ? await prisma.transaction.groupBy({ by: ["policy_period_id"], where: { facility_id: access.facilityId, is_cancelled: false, policy_period_id: { not: null } }, _count: { _all: true } })
+    ? await prisma.transaction.groupBy({ by: ["policy_period_id"], where: { facility_id: { in: access.facilityIds ?? [access.facilityId] }, is_cancelled: false, policy_period_id: { not: null } }, _count: { _all: true } })
     : [];
   const countOf = new Map(counts.map((item) => [item.policy_period_id, item._count._all]));
   const periods = await prisma.policyPeriod.findMany({

@@ -3,6 +3,7 @@ import { getEndOfDayTripoli, getStartOfDayTripoli } from "@/lib/datetime";
 import prisma from "@/lib/prisma";
 import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-guard";
 import { getAllowedCompanyIds } from "@/lib/company-scope";
+import { facilityGroupOf } from "@/lib/facility-group";
 
 export const ARCHIVE_PAGE_SIZE = 50;
 
@@ -17,10 +18,12 @@ export async function requireArchiveAccess() {
   if (isFacility) {
     // فرع بلا صلاحية الحركات لا يرى حركات الوثائق السابقة (الموظف يخصم فقط).
     if (session.parent_facility_id && !hasPermission(session, "view_transactions")) return null;
-    return { session, facilityId: session.id, companyIds: null as string[] | null };
+    // المرفق الرئيسي يرى حركات فروعه أيضًا؛ الفرع حركاته وحدها.
+    const facilityIds = (await facilityGroupOf(session)).map((member) => member.id);
+    return { session, facilityId: session.id, facilityIds: facilityIds as string[] | null, companyIds: null as string[] | null };
   }
   if (!session.is_admin && !hasPermission(session, "view_beneficiaries")) return null;
-  return { session, facilityId: null as string | null, companyIds: await getAllowedCompanyIds(session) };
+  return { session, facilityId: null as string | null, facilityIds: null as string[] | null, companyIds: await getAllowedCompanyIds(session) };
 }
 
 export type ArchiveAccess = NonNullable<Awaited<ReturnType<typeof requireArchiveAccess>>>;
@@ -64,7 +67,7 @@ export async function archiveBeneficiaries(periodId: string, companyIds: string[
 }
 
 /** حركات الوثيقة: لمستفيد (كشفه) أو لمرفق (تقريره)، مرتبة زمنيًا. */
-export async function archiveTransactions(periodId: string, filter: { beneficiaryId?: string; facilityId?: string | null; companyIds?: string[] | null; q?: string; take?: number; from?: string; to?: string }) {
+export async function archiveTransactions(periodId: string, filter: { beneficiaryId?: string; facilityId?: string | null; facilityIds?: string[] | null; companyIds?: string[] | null; q?: string; take?: number; from?: string; to?: string }) {
   const q = (filter.q ?? "").trim();
   const day = /^\d{4}-\d{2}-\d{2}$/;
   const from = filter.from && day.test(filter.from) ? getStartOfDayTripoli(filter.from) : null;
@@ -73,7 +76,7 @@ export async function archiveTransactions(periodId: string, filter: { beneficiar
     where: {
       policy_period_id: periodId,
       ...(filter.beneficiaryId ? { beneficiary_id: filter.beneficiaryId } : {}),
-      ...(filter.facilityId ? { facility_id: filter.facilityId } : {}),
+      ...(filter.facilityIds ? { facility_id: { in: filter.facilityIds } } : filter.facilityId ? { facility_id: filter.facilityId } : {}),
       ...(filter.companyIds ? { company_id: { in: filter.companyIds } } : {}),
       ...(from || to ? { created_at: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
       ...(q ? { beneficiary: { OR: [{ name: { contains: q, mode: "insensitive" } }, { card_number: { contains: q, mode: "insensitive" } }] } } : {}),

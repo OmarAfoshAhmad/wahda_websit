@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
       });
     }
   } else {
-    const rows = await archiveTransactions(period.id, { facilityId: access.facilityId ?? (facility || null), companyIds, q, from, to, take: 100_000 });
+    const rows = await archiveTransactions(period.id, { facilityId: access.facilityId ? null : (facility || null), facilityIds: access.facilityIds, companyIds, q, from, to, take: 100_000 });
     sheet.columns = [
       { header: "التاريخ", key: "date", width: 12 }, { header: "رقم البطاقة", key: "card", width: 20 }, { header: "المستفيد", key: "name", width: 30 },
       { header: "النوع", key: "type", width: 14 }, { header: "المرفق", key: "facility", width: 26 }, { header: "المبلغ", key: "amount", width: 12 },

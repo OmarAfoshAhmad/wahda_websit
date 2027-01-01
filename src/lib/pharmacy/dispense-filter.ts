@@ -16,10 +16,10 @@ export const DELETED_DISPENSE_WHERE: Prisma.PharmacyDispenseWhereInput = { OR: [
  * شرط البحث: نطاق شركات المستخدم، والمرفق يرى صرفه فقط، ثم الفلاتر.
  * base بلا عرض (سارية/محذوفة) لحساب عدد المحذوفة.
  */
-export function buildDispenseWhere(params: DispenseFilterParams, scope: { allowedCompanyIds: string[]; facilityId: string | null }) {
+export function buildDispenseWhere(params: DispenseFilterParams, scope: { allowedCompanyIds: string[]; facilityIds: string[] | null }) {
   const base: Prisma.PharmacyDispenseWhereInput = {
     company_id: params.company && scope.allowedCompanyIds.includes(params.company) ? params.company : { in: scope.allowedCompanyIds },
-    ...(scope.facilityId ? { facility_id: scope.facilityId } : {}),
+    ...(scope.facilityIds ? { facility_id: { in: scope.facilityIds } } : {}),
     AND: [CURRENT_POLICY_DISPENSE_WHERE],
   };
   const and: Prisma.PharmacyDispenseWhereInput[] = [];
@@ -29,7 +29,8 @@ export function buildDispenseWhere(params: DispenseFilterParams, scope: { allowe
     and.push({ OR: getArabicSearchTerms(query).flatMap((term) => [{ beneficiary: { name: { contains: term, mode: "insensitive" as const } } }, { beneficiary: { card_number: { contains: term, mode: "insensitive" as const } } }]) });
   }
   const facility = params.facility?.trim().slice(0, 100);
-  if (facility && !scope.facilityId) and.push({ facility: { name: { contains: facility, mode: "insensitive" } } });
+  // الإدارة تفلتر بين الصيدليات، والرئيسي بين فروعه (ضمن مجموعته دائمًا).
+  if (facility && (!scope.facilityIds || scope.facilityIds.length > 1)) and.push({ facility: { name: { contains: facility, mode: "insensitive" } } });
   if (params.from || params.to) {
     and.push({ created_at: { ...(params.from ? { gte: getStartOfDayTripoli(params.from) } : {}), ...(params.to ? { lte: getEndOfDayTripoli(params.to) } : {}) } });
   }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { hasPermission, requireActiveFacilitySession } from "@/lib/session-guard";
 import prisma from "@/lib/prisma";
+import { facilityIdsFor } from "@/lib/facility-group";
 import ExcelJS from "exceljs";
 import { Prisma } from "@prisma/client";
 
@@ -31,7 +32,7 @@ export async function GET(request: Request) {
 
   if (!session.is_admin) {
     // المدير لا يصدّر إلا بيانات مرفقه فقط.
-    where.facility_id = session.id;
+    where.facility_id = { in: await facilityIdsFor(session) };
   }
 
   if (companyId) {

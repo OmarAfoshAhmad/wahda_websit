@@ -43,7 +43,7 @@ export default async function ArchivedPeriodPage({ params, searchParams }: { par
 
   // المرفق: تقرير حركاته فقط
   if (access.facilityId) {
-    const rows = await archiveTransactions(period.id, { facilityId: access.facilityId, q, from, to });
+    const rows = await archiveTransactions(period.id, { facilityIds: access.facilityIds, q, from, to });
     const live = rows.filter((row) => !row.is_cancelled);
     return (
       <Shell facilityName={access.session.name} session={access.session}>
