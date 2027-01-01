@@ -234,6 +234,35 @@ export function getEmptyPermissions(): ManagerPermissions {
   return buildPermissionsFromEnabledKeys([]);
 }
 
+/**
+ * صلاحيات المرفق الافتراضية بحسب نوعه: الأساسية + خدمة نوعه فقط (بدل منحه الخدمات الخمس ثم ضبطه يدويًا).
+ * النوع غير المعروف أو العام (مشفى/عيادة) يأخذ الأساسية فقط.
+ */
+const FACILITY_BASE_DEFAULT_KEYS = ["view_dashboard", "view_transactions", "deduct_balance"] as const satisfies ReadonlyArray<PermissionKey>;
+const FACILITY_SERVICE_DEFAULT_KEYS: Record<string, ReadonlyArray<PermissionKey>> = {
+  DENTAL: ["dental_services"],
+  OPTICS: ["optics_services"],
+  PHYSIOTHERAPY: ["physiotherapy_services"],
+  EQUESTRIAN: ["equestrian_services"],
+  PHARMACY: ["pharmacy_services"],
+};
+
+export function getDefaultFacilityPermissions(facilityType?: string | null): ManagerPermissions {
+  const type = typeof facilityType === "string" ? facilityType.trim().toUpperCase() : "";
+  return buildPermissionsFromEnabledKeys([
+    ...FACILITY_BASE_DEFAULT_KEYS,
+    ...(FACILITY_SERVICE_DEFAULT_KEYS[type] ?? []),
+  ]);
+}
+
+/** مجموعات الصلاحيات التي يراها هذا الدور فقط (المرفق لا يرى صلاحيات المدراء ولا المقفلة). */
+export function getPermissionGroupsForRole(role: PermissionPolicyRole) {
+  const allowed = new Set(getAllowedPermissionKeysForRole(role));
+  return PERMISSION_GROUPS
+    .map((group) => ({ ...group, keys: group.keys.filter((key) => allowed.has(key)) }))
+    .filter((group) => group.keys.length > 0);
+}
+
 export function getAllPermissionsEnabled(): ManagerPermissions {
   return buildPermissionsFromEnabledKeys(PERMISSION_KEYS);
 }
@@ -347,7 +376,7 @@ export const PERMISSION_PRESETS: ReadonlyArray<{
 }> = [
   { id: "manager_basic", label: "مدير افتراضي", description: "عرض المستفيدين + خصم الرصيد" },
   { id: "employee_cash", label: "موظف كاش", description: "كاش عائلي + عرض المستفيدين والمرافق" },
-  { id: "facility_basic", label: "مرفق افتراضي", description: "إعداد افتراضي للمرفق" },
+  { id: "facility_basic", label: "افتراضي حسب نوع المرفق", description: "الأساسية + خدمة نوع المرفق فقط" },
   { id: "full_access", label: "كل الصلاحيات", description: "منح جميع الصلاحيات" },
   { id: "none", label: "إلغاء الكل", description: "إيقاف جميع الصلاحيات" },
 ];
@@ -371,6 +400,7 @@ export function getPermissionPresetsForRole(
 export function getPermissionPreset(
   presetId: PermissionPresetId,
   role?: PermissionPolicyRole,
+  facilityType?: string | null,
 ): ManagerPermissions {
   const rawPreset =
     presetId === "full_access"
@@ -380,7 +410,7 @@ export function getPermissionPreset(
         : presetId === "employee_cash"
           ? getDefaultPermissionsForRole("EMPLOYEE")
           : presetId === "facility_basic"
-            ? getDefaultPermissionsForRole("FACILITY")
+            ? getDefaultFacilityPermissions(facilityType)
             : getEmptyPermissions();
 
   if (!role) return rawPreset;

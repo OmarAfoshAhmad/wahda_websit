@@ -6,7 +6,7 @@ import { updateManagerPermissions } from "@/app/actions/manager";
 import { Button } from "@/components/ui";
 import type { ManagerPermissions, UserRole } from "@/lib/permissions";
 import {
-  PERMISSION_GROUPS,
+  getPermissionGroupsForRole,
   PERMISSION_LABELS,
   ROLE_LABELS,
   getLockedPermissionKeysForRole,
@@ -20,6 +20,7 @@ interface Props {
   managerName: string;
   permissions: ManagerPermissions;
   accountRole?: UserRole | "FACILITY";
+  facilityType?: string | null;
 }
 
 export function ManagerPermissionsModal({
@@ -27,12 +28,14 @@ export function ManagerPermissionsModal({
   managerName,
   permissions,
   accountRole,
+  facilityType,
 }: Props) {
   const policyRole = accountRole ?? "MANAGER";
   const lockedKeys = useMemo(
     () => new Set(getLockedPermissionKeysForRole(policyRole)),
     [policyRole],
   );
+  const groups = useMemo(() => getPermissionGroupsForRole(policyRole), [policyRole]);
   const presets = useMemo(
     () => getPermissionPresetsForRole(policyRole),
     [policyRole],
@@ -55,7 +58,7 @@ export function ManagerPermissionsModal({
   };
 
   const applyPreset = (presetId: (typeof presets)[number]["id"]) => {
-    setCurrent(getPermissionPreset(presetId, policyRole));
+    setCurrent(getPermissionPreset(presetId, policyRole, facilityType));
     setSuccess(false);
     setError(null);
   };
@@ -133,12 +136,12 @@ export function ManagerPermissionsModal({
                 </div>
                 {lockedKeys.size > 0 && (
                   <p className="mt-2 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    الصلاحيات المقفلة تلقائياً لهذا الدور: {lockedKeys.size}
+                    تظهر هنا الصلاحيات المتاحة لهذا الدور فقط{roleLabel ? ` (${roleLabel})` : ""}؛ صلاحيات الأدوار الأخرى غير معروضة.
                   </p>
                 )}
               </div>
 
-              {PERMISSION_GROUPS.map((group) => (
+              {groups.map((group) => (
                 <div key={group.groupId} className="mb-3">
                   <h3 className="mb-2 text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wide">
                     {group.groupLabel}

@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, Loader2, ShieldCheck, ShieldMinus } from "lucide-react";
 import { bulkUpdateFacilityPermission } from "@/app/actions/facility";
 import { FACILITY_TYPES, getFacilityTypeLabel, type FacilityType } from "@/lib/facility-type";
-import { PERMISSION_DEFINITIONS, type PermissionKey } from "@/lib/permission-catalog";
+import { PERMISSION_DEFINITIONS, getAllowedPermissionKeysForRole, type PermissionKey } from "@/lib/permission-catalog";
+
+const FACILITY_PERMISSION_OPTIONS = PERMISSION_DEFINITIONS.filter((item) => getAllowedPermissionKeysForRole("FACILITY").includes(item.key));
 import { Button } from "@/components/ui";
 
 export function FacilityBulkPermissions() {
@@ -51,7 +53,7 @@ export function FacilityBulkPermissions() {
           {FACILITY_TYPES.map((type) => <option key={type} value={type}>{getFacilityTypeLabel(type)}</option>)}
         </select>
         <select value={permission} onChange={(event) => setPermission(event.target.value as PermissionKey)} className="h-10 rounded-md border bg-white px-3 text-sm dark:bg-slate-900">
-          {PERMISSION_DEFINITIONS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+          {FACILITY_PERMISSION_OPTIONS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
         </select>
         <Button type="button" disabled={pending} onClick={() => run("GRANT")} className="h-10">
           {pending ? <Loader2 className="ml-2 h-4 w-4 animate-spin" /> : <ShieldCheck className="ml-2 h-4 w-4" />}منح للجميع

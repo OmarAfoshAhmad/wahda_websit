@@ -294,6 +294,7 @@ export default async function FacilitiesPage({
                                           managerName={f.name}
                                           permissions={normalizeManagerPermissionsForRole("FACILITY", f.manager_permissions)}
                                           accountRole="FACILITY"
+                                          facilityType={f.facility_type}
                                         />
                                       </>
                                     )}

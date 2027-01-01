@@ -1,5 +1,6 @@
 "use server";
 
+import { getDefaultFacilityPermissions } from "@/lib/permission-catalog";
 import { getCurrentInitialBalance } from "@/lib/initial-balance";
 
 import { recordAudit } from "@/lib/audit";
@@ -582,6 +583,7 @@ export async function importPhysiotherapyTransactionsAction(
                   username: generatedUsername,
                   password_hash: defaultPasswordHash,
                   facility_type: "PHYSIOTHERAPY",
+                  manager_permissions: getDefaultFacilityPermissions("PHYSIOTHERAPY") as unknown as Record<string, boolean>,
                 },
                 select: { id: true, name: true, username: true }
               });

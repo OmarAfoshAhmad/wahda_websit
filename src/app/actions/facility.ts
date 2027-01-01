@@ -10,6 +10,8 @@ import { revalidatePath } from "next/cache";
 import {
   getAllPermissionsEnabled,
   getDefaultPermissionsForRole,
+  getDefaultFacilityPermissions,
+  isPermissionAllowedForRole,
   normalizeManagerPermissionsForRole,
   PERMISSION_KEYS,
   type PermissionKey,
@@ -57,7 +59,7 @@ export async function createFacility(prevState: unknown, formData: FormData) {
       must_change_password: true,
       role: "FACILITY",
       facility_type: finalType,
-      manager_permissions: getDefaultPermissionsForRole("FACILITY") as unknown as Record<string, boolean>,
+      manager_permissions: getDefaultFacilityPermissions(finalType) as unknown as Record<string, boolean>,
     },
     select: { id: true },
   });
@@ -189,7 +191,7 @@ export async function toggleFacilityAdmin(id: string): Promise<{ error?: string;
 
   const facility = await prisma.facility.findUnique({
     where: { id },
-    select: { is_admin: true, name: true, username: true, deleted_at: true, role: true },
+    select: { is_admin: true, name: true, username: true, deleted_at: true, role: true, facility_type: true },
   });
   if (!facility || facility.deleted_at) return { error: "المرفق غير موجود" };
   if (facility.role !== "FACILITY" && facility.role !== "ADMIN") {
@@ -200,7 +202,7 @@ export async function toggleFacilityAdmin(id: string): Promise<{ error?: string;
   const nextRole = newIsAdmin ? "ADMIN" : "FACILITY";
   const nextPermissions = newIsAdmin
     ? getAllPermissionsEnabled()
-    : getDefaultPermissionsForRole("FACILITY");
+    : getDefaultFacilityPermissions(facility.facility_type);
 
   await prisma.facility.update({ 
     where: { id }, 
@@ -457,7 +459,7 @@ export async function importFacilitiesFromExcel(formData: FormData): Promise<{
     must_change_password: true,
     role: "FACILITY",
     facility_type: inferFacilityTypeFromText(f.name, f.username),
-    manager_permissions: getDefaultPermissionsForRole("FACILITY") as unknown as Record<string, boolean>,
+    manager_permissions: getDefaultFacilityPermissions(inferFacilityTypeFromText(f.name, f.username)) as unknown as Record<string, boolean>,
   }));
 
   // ── 4. إدراج دفعي (createMany) ──────────────────────────────────────────
@@ -493,6 +495,7 @@ export async function bulkUpdateFacilityPermission(input: {
   const session = await requireActiveFacilitySession();
   if (!session || !hasPermission(session, "manage_users")) return { error: "غير مصرح بهذه العملية" };
   if (!PERMISSION_KEYS.includes(input.permission)) return { error: "الصلاحية المحددة غير صالحة" };
+  if (!isPermissionAllowedForRole("FACILITY", input.permission)) return { error: "هذه الصلاحية غير متاحة لحسابات المرافق، فلا يمكن منحها جماعيًا" };
   if (input.facilityType !== "ALL" && !normalizeFacilityTypeOverride(input.facilityType)) return { error: "نوع المرفق غير صالح" };
 
   const enabled = input.operation === "GRANT";
