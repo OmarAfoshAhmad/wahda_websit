@@ -284,6 +284,8 @@ export async function ServiceCompanyPrintPage({
                 <div className="flex items-center gap-3">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src="/waad-logo.png" alt="وعد" className="h-14 w-auto max-w-28 object-contain" />
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/logo.png" alt="الواحة للرعاية الصحية" className="h-14 w-14 object-contain" />
                   <div className="space-y-0.5">
                     <h1 className="text-xl font-black tracking-tight text-slate-900">Waha Health Care</h1>
                     <p className="text-[10px] text-slate-500 font-bold">منظومة إدارة مطالبات التأمين الطبي</p>
