@@ -149,10 +149,10 @@ export function ImportUploader() {
         <div>
           <h3 className="text-lg font-black text-slate-900 dark:text-white">رفع ملف المستفيدين</h3>
           <p className="mx-auto mt-2 max-w-xs text-sm leading-7 text-slate-500 dark:text-slate-400">
-            اختر ملف Excel يحتوي على الحقول <b>card_number</b> و <b>name</b> ويمكنه أن يتضمن <b>birth_date</b> أو <b>date_of_birth</b>.
+            اختر ملف Excel يحتوي على الحقول <b>card_number</b> و <b>name</b> ويمكنه أن يتضمن <b>birth_date</b> (تاريخ كامل أو السنة فقط) و<b>emp_no</b> (الرقم الوظيفي، اختياري في آخر عمود).
           </p>
           <a
-            href="/قالب_استيراد_المستفيدين.xlsx"
+            href="/api/export/beneficiary-import-template"
             download
             className="mx-auto mt-3 inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
           >

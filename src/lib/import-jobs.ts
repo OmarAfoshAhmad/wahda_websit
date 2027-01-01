@@ -38,6 +38,7 @@ type NormalizedImportRow = {
   name: string;
   birth_date: Date | null;
   birth_year_only?: boolean;
+  employee_number?: string | null;
   status: "ACTIVE" | "SUSPENDED" | null;
 };
 
@@ -261,6 +262,13 @@ export function parseImportBirthDate(value: unknown): Date | null {
   return null;
 }
 
+/** الرقم الوظيفي الفعلي (اختياري). لا نقبل «الرقم الوظيفي» العربي هنا لأنه اسم بديل لرقم البطاقة في الاستيراد. */
+export function extractEmployeeNumber(row: Record<string, unknown>): string | null {
+  const value = normalizeString(getField(row, "emp_no", "employee_number", "employee_no", "empno", "emp no", "رقم_وظيفي"));
+  const clean = value.replace(/\.0+$/, "").trim();
+  return clean && clean.length <= 50 ? clean : null;
+}
+
 function extractBirthDate(row: Record<string, unknown>) {
   return getField(
     row,
@@ -338,6 +346,7 @@ function normalizeImportRow(row: unknown): { data?: NormalizedImportRow; error?:
       name,
       birth_date: birthDate,
       birth_year_only: !!birthDate && parseImportBirthYear(birthDateValue) !== null,
+      employee_number: extractEmployeeNumber(parsed.data),
       status: parsedStatus,
     },
   };
@@ -675,6 +684,7 @@ export async function processImportJob(jobId: string, username: string) {
           remaining_balance: true,
           status: true,
           company_id: true,
+          employee_number: true,
           _count: {
             select: {
               transactions: true,
@@ -703,6 +713,7 @@ export async function processImportJob(jobId: string, username: string) {
           status: true,
           deleted_at: true,
           company_id: true,
+          employee_number: true,
           _count: {
             select: {
               transactions: true,
@@ -751,6 +762,7 @@ export async function processImportJob(jobId: string, username: string) {
             remaining_balance: true,
             status: true,
             company_id: true,
+            employee_number: true,
           },
         })
         : [];
@@ -898,6 +910,7 @@ export async function processImportJob(jobId: string, username: string) {
               name: row.data.name,
               birth_date: row.data.birth_date,
               birth_year_only: !!row.data.birth_year_only,
+              ...(row.data.employee_number ? { employee_number: row.data.employee_number } : {}),
               total_balance: balance,
               remaining_balance: balance,
               status: (row.data.status ?? "ACTIVE") as "ACTIVE" | "SUSPENDED" | "FINISHED",
@@ -977,6 +990,8 @@ export async function processImportJob(jobId: string, username: string) {
                 ...(row.data.birth_date ? { birth_date: row.data.birth_date, birth_year_only: !!row.data.birth_year_only } : {}),
                 status: targetStatus as "ACTIVE" | "SUSPENDED" | "FINISHED",
                 ...suspensionFields(deletedRow, targetStatus, "موقوف عبر ملف الاستيراد", "import"),
+                // الرقم الوظيفي: يُملأ إن كان فارغًا فقط ولا يُستبدل رقم موجود.
+                ...(row.data.employee_number && !deletedRow.employee_number ? { employee_number: row.data.employee_number } : {}),
                 ...(rowCompanyId ? { company_id: rowCompanyId } : {}),
                 ...(opts.updateBalance ? {
                   total_balance: balance,
@@ -1043,6 +1058,8 @@ export async function processImportJob(jobId: string, username: string) {
             status: targetStatus,
             ...(rowCompanyId ? { company_id: rowCompanyId } : {}),
             ...suspensionFields(activeRow, targetStatus, "موقوف عبر ملف الاستيراد", "import"),
+            // الرقم الوظيفي: يُملأ إن كان فارغًا فقط ولا يُستبدل رقم موجود.
+            ...(row.data.employee_number && !activeRow.employee_number ? { employee_number: row.data.employee_number } : {}),
           };
 
           if (opts.updateBalance) {
@@ -1113,6 +1130,8 @@ export async function processImportJob(jobId: string, username: string) {
             status: targetStatus,
             ...(rowCompanyId ? { company_id: rowCompanyId } : {}),
             ...suspensionFields(targetRow, targetStatus, "موقوف عبر ملف الاستيراد", "import"),
+            // الرقم الوظيفي: يُملأ إن كان فارغًا فقط ولا يُستبدل رقم موجود.
+            ...(row.data.employee_number && !targetRow.employee_number ? { employee_number: row.data.employee_number } : {}),
           };
 
           if (opts.updateBalance) {
