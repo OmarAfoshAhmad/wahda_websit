@@ -24,7 +24,7 @@ function DentalDeductFormInner() {
 
       {/* ─── رسائل الخطأ / النجاح المشتركة ─── */}
       <div className="max-w-2xl mx-auto">
-        {error && (
+        {error && !beneficiary && (
           <div className="mb-3 flex items-center rounded-xl border border-red-200 bg-red-50 p-3 text-red-750 animate-in fade-in slide-in-from-top-1 dark:border-red-900/30 dark:bg-red-950/10 dark:text-red-400">
             <AlertCircle className="ml-2 h-4 w-4 shrink-0 text-red-500" />
             <p className="font-bold text-sm">{error}</p>

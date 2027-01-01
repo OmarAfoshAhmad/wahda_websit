@@ -320,7 +320,6 @@ export function PhysiotherapyDeductProvider({
 
       if (res.error) {
         setError(res.error);
-        toast.error(res.error);
       } else {
         setSuccess("تمت عملية الاقتطاع بنجاح");
         toast.success(`تم تسجيل خصم بقيمة ${amountNum.toLocaleString("ar-LY")} جلسة بنجاح!`);

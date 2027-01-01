@@ -209,7 +209,7 @@ export function DentalDeductionAction() {
       )}
 
       {/* رسالة الخطأ */}
-      {error && (
+      {error && !showConfirm && (
         <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 dark:border-red-900/30 dark:bg-red-950/10 p-3 text-red-700 dark:text-red-400">
           <AlertCircle className="h-4 w-4 shrink-0 text-red-500" />
           <p className="text-xs font-bold leading-relaxed">{error}</p>
