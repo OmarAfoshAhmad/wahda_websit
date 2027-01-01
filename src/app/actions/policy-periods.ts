@@ -136,9 +136,10 @@ export async function previewNewPolicyPeriod(input: { companyId: string; startsO
  * فتح وثيقة جديدة لشركة في معاملة واحدة: لقطة لمستفيديها، أرشفة وثيقتها الحالية، إنشاء الجديدة،
  * وتجديد أرصدة مستفيديها فقط (السقف العام للشركة أو الرصيد الابتدائي؛ الموقوف يبقى موقوفًا).
  */
-export async function openNewPolicyPeriod(input: { companyId: string; name: string; startsOn: string; endsOn: string; confirmName: string }) {
+export async function openNewPolicyPeriod(input: { companyId: string; name: string; startsOn: string; endsOn: string; confirmName: string; startFresh?: boolean }) {
   const session = await requireProgrammer();
   if (!session) return { error: "غير مصرح" };
+  const startFresh = input.startFresh === true;
   const name = input.name.trim().slice(0, 100);
   if (name.length < 2) return { error: "اكتب اسم الوثيقة الجديدة" };
   if (input.confirmName.trim() !== name) return { error: "للتأكيد اكتب اسم الوثيقة الجديدة كما هو" };
@@ -181,7 +182,12 @@ export async function openNewPolicyPeriod(input: { companyId: string; name: stri
       await tx.policyPeriod.update({ where: { id: active.id }, data: { status: "ARCHIVED", archived_at: new Date(), archived_by: session.username } });
       const created = await tx.policyPeriod.create({ data: { company_id: companyId, name, starts_on: dates.start, ends_on: dates.end, status: "ACTIVE", opened_by: session.username } });
 
-      const renewed = await tx.$executeRaw`
+      // البدء بأسماء جديدة: تُؤرشف أسماء الوثيقة السابقة (حذف ناعم بوقت فتح الوثيقة بالضبط ليُستعاد عند التراجع)،
+      // وتبقى لقطتها وحركاتها في الأرشيف.
+      const renewed = startFresh ? await tx.$executeRaw`
+        UPDATE "Beneficiary" SET deleted_at = ${created.created_at}
+        WHERE company_id = ${companyId} AND deleted_at IS NULL
+      ` : await tx.$executeRaw`
         UPDATE "Beneficiary" b
         SET total_balance = COALESCE(c.general_ceiling, ${initialBalance}),
             remaining_balance = COALESCE(c.general_ceiling, ${initialBalance}),
@@ -213,7 +219,7 @@ export async function openNewPolicyPeriod(input: { companyId: string; name: stri
       await recordAudit(session, "OPEN_POLICY_PERIOD", {
         archived_period: { id: active.id, name: active.name },
         new_period: { id: created.id, name, starts_on: input.startsOn, ends_on: input.endsOn },
-        snapshots, renewed_beneficiaries: renewed, initial_balance: initialBalance, moved_transactions: moved,
+        snapshots, start_fresh: startFresh, renewed_beneficiaries: renewed, initial_balance: initialBalance, moved_transactions: moved,
       }, { companyId, tx });
       return { snapshots, renewed, moved, periodId: created.id };
     }, { timeout: 600_000, maxWait: 30_000 });
@@ -248,6 +254,8 @@ export async function revertPolicyPeriodOpening(companyId: string, confirmName: 
 
       await tx.$executeRaw`SELECT set_config('waad.skip_row_audit', '1', true)`;
       await tx.transaction.updateMany({ where: { policy_period_id: active.id }, data: { policy_period_id: previous.id } });
+      // من أُرشفوا عند الفتح (البدء بأسماء جديدة) يُستعادون؛ وقت حذفهم = وقت إنشاء الوثيقة بالضبط.
+      await tx.$executeRaw`UPDATE "Beneficiary" SET deleted_at = NULL WHERE company_id = ${companyId} AND deleted_at = ${opened.created_at}`;
       await tx.policyPeriod.delete({ where: { id: active.id } });
       await tx.policyPeriod.update({ where: { id: previous.id }, data: { status: "ACTIVE", archived_at: null, archived_by: null } });
       const restored = await tx.$executeRaw`

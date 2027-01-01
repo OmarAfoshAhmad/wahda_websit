@@ -12,7 +12,7 @@ type Preview = Extract<Awaited<ReturnType<typeof previewNewPolicyPeriod>>, { act
 
 const money = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 2 });
 const day = (isoDate: string) => formatDateTripoli(`${isoDate}T12:00:00Z`);
-const EMPTY_NEXT = { name: "", startsOn: "", endsOn: "", confirmName: "" };
+const EMPTY_NEXT = { name: "", startsOn: "", endsOn: "", confirmName: "", startFresh: false };
 
 /** وثائق كل جهة: اختيار الجهة ثم تعديل وثيقتها الحالية أو فتح وثيقة جديدة لها وحدها. */
 export function PolicyPeriodsClient({ periods }: { periods: Period[] }) {
@@ -126,7 +126,17 @@ export function PolicyPeriodsClient({ periods }: { periods: Period[] }) {
                   <li>المصروف الأساسي في الوثيقة الحالية: <strong>{money(preview.spent)} د.ل</strong> (يبقى في الأرشيف).</li>
                 </ul>
                 <p className="text-xs text-slate-500">الرصيد الجديد = السقف العام للجهة، أو الرصيد الابتدائي ({money(preview.initialBalance)}) إن لم يُحدد. عدّله من «شركات التأمين» قبل الفتح إن لزم.</p>
-                <form className="flex flex-wrap items-center gap-2 rounded-lg bg-rose-50 p-3 dark:bg-rose-950/30" onSubmit={(event) => { event.preventDefault(); run(() => openNewPolicyPeriod({ companyId, ...next }), `فُتحت ${next.name} لـ ${active.companyName} وأُرشفت السابقة`, () => { setPreview(null); setNext(EMPTY_NEXT); }); }}>
+                <div className="space-y-2 rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
+                  <label className="flex cursor-pointer items-start gap-2">
+                    <input type="radio" name="carry" checked={!next.startFresh} onChange={() => setNext({ ...next, startFresh: false })} className="mt-1" />
+                    <span><strong>نقل الأسماء</strong> إلى الوثيقة الجديدة وتجديد أرصدتهم.</span>
+                  </label>
+                  <label className="flex cursor-pointer items-start gap-2">
+                    <input type="radio" name="carry" checked={next.startFresh} onChange={() => setNext({ ...next, startFresh: true })} className="mt-1" />
+                    <span><strong>البدء بأسماء جديدة:</strong> تُؤرشف الأسماء الحالية ({preview.beneficiaries.toLocaleString("en")}) مع حركاتها، فتبقى في الأرشيف والتقارير وتُستعاد من «المحذوفون» عند الحاجة، وتبدأ الوثيقة بقائمة فارغة.</span>
+                  </label>
+                </div>
+                <form className="flex flex-wrap items-center gap-2 rounded-lg bg-rose-50 p-3 dark:bg-rose-950/30" onSubmit={(event) => { event.preventDefault(); run(() => openNewPolicyPeriod({ companyId, ...next }), `فُتحت ${next.name} لـ ${active.companyName} وأُرشفت السابقة${next.startFresh ? " وبدأت بأسماء جديدة" : ""}`, () => { setPreview(null); setNext(EMPTY_NEXT); }); }}>
                   <span className="text-sm font-bold text-rose-800">للتنفيذ اكتب اسم الوثيقة الجديدة:</span>
                   <Input value={next.confirmName} onChange={(event) => setNext({ ...next, confirmName: event.target.value })} placeholder={next.name} className="w-56" aria-label="تأكيد اسم الوثيقة" />
                   <Button type="submit" disabled={busy || !next.name.trim() || next.confirmName.trim() !== next.name.trim()} className="bg-rose-600 text-white">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "فتح الوثيقة الجديدة"}</Button>
