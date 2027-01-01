@@ -723,11 +723,23 @@ export async function processImportJob(jobId: string, username: string) {
       });
       const birthDates = [...birthDateByTime.values()];
 
+      // الشركة المستهدفة لكل صف: المختارة في الاستيراد، وإلا شركة نمط البطاقة. فحص «نفس الشخص» داخلها وحدها
+      // ولا يُنظر في الشركات الأخرى إطلاقًا؛ وإن لم تُعرف الشركة فالمقارنة مع من لا شركة له فقط.
+      const targetCompanyOf = (row: typeof chunk[0]) =>
+        opts.company_id
+        || matchCompanyForCard(normalizeCardNumber(row.data.card_number), activeCompanies)?.id
+        || null;
+      const targetCompanyIds = [...new Set(chunk.map(targetCompanyOf))];
+
       const existingPersons = birthDates.length > 0
         ? await prisma.beneficiary.findMany({
           where: {
             deleted_at: null,
             birth_date: { in: birthDates },
+            OR: [
+              { company_id: { in: targetCompanyIds.filter((id): id is string => id !== null) } },
+              ...(targetCompanyIds.includes(null) ? [{ company_id: null }] : []),
+            ],
           },
           select: {
             id: true,
@@ -752,14 +764,10 @@ export async function processImportJob(jobId: string, username: string) {
         personKeyToActiveRows.set(key, arr);
       }
 
-      // «نفس الشخص» (الاسم + الميلاد) يُفحص داخل الشركة المستهدفة فقط، حتى لا يُسحب مستفيد من شركة أخرى
-      // بتطابق الاسم وسنة الميلاد (التي صارت تُخزَّن 1/1). إن لم تُعرف الشركة يبقى الفحص عامًا كما كان.
+      // «نفس الشخص» (الاسم + الميلاد) يُفحص داخل الشركة المستهدفة فقط (تُعرف عبر targetCompanyOf).
       const scopedPersons = (row: typeof chunk[0], key: string) => {
-        const targetCompanyId = opts.company_id
-          || matchCompanyForCard(normalizeCardNumber(row.data.card_number), activeCompanies)?.id
-          || null;
-        const rows = personKeyToActiveRows.get(key) ?? [];
-        return targetCompanyId ? rows.filter((b) => b.company_id === targetCompanyId) : rows;
+        const targetCompanyId = targetCompanyOf(row);
+        return (personKeyToActiveRows.get(key) ?? []).filter((b) => b.company_id === targetCompanyId);
       };
 
       // فرز وتصنيف الصفوف بحسب التطابق المعياري
