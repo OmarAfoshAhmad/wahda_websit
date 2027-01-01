@@ -4,6 +4,7 @@ import { z } from "zod";
 import ExcelJS from "exceljs";
 import prisma from "@/lib/prisma";
 import { INITIAL_BALANCE } from "@/lib/config";
+import { carryOverForNewPeople } from "@/lib/archived-carry-over";
 import { normalizeCardNumber, canonicalizeCardNumber, personKey } from "@/lib/normalize";
 import { ensureCardNumberAvailability, suspensionFields } from "@/app/actions/beneficiary/utils";
 
@@ -1166,6 +1167,9 @@ export async function processImportJob(jobId: string, username: string) {
       await yieldToEventLoop();
     }
 
+    // الأسماء الجديدة تأخذ هاتف وأدوية مزمنة اسمها المؤرشف المطابق (إن وُجد وضحت المطابقة).
+    const carried = await carryOverForNewPeople(rollbackCreatedIds);
+
     const completedJob = await prisma.importJob.update({
       where: { id: currentJob.id },
       data: {
@@ -1202,6 +1206,7 @@ export async function processImportJob(jobId: string, username: string) {
           updatedRows,
           duplicateRows,
           failedRows,
+          carriedFromArchived: carried,
         },
       },
     });
