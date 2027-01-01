@@ -1,3 +1,4 @@
+import { clientIpFrom } from "@/lib/client-ip";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -8,7 +9,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
  * محمية بمعدّل طلبات لمنع DoS.
  */
 export async function GET(request: NextRequest) {
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const ip = clientIpFrom(request.headers) ?? "unknown";
   const rateLimitError = await checkRateLimit(`health:${ip}`, "api");
   if (rateLimitError) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });

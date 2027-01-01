@@ -1,3 +1,4 @@
+import { clientIpFrom } from "@/lib/client-ip";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { beneficiaryLogin } from "@/lib/beneficiary-auth";
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
   let card_number = typeof body?.card_number === "string" ? normalizeCardInput(body.card_number) : "";
   const code = typeof body?.code === "string" ? body.code.trim() : "";
 
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const ip = clientIpFrom(req.headers) ?? "unknown";
   const rateLimitError = await checkRateLimit(`beneficiary-otp-verify:${ip}`, "login");
   if (rateLimitError) {
     return NextResponse.json({ error: rateLimitError }, { status: 429 });

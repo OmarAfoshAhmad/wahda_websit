@@ -1,3 +1,4 @@
+import { clientIpFrom } from "@/lib/client-ip";
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import prisma from "@/lib/prisma";
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "اختر الشركة واكتب الرقم الوظيفي وكلمة المرور (6 أرقام)" }, { status: 400 });
   }
 
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const ip = clientIpFrom(req.headers) ?? "unknown";
   const rateLimitError = await checkRateLimit(`beneficiary-login:${ip}`, "login");
   if (rateLimitError) return NextResponse.json({ error: rateLimitError }, { status: 429 });
 

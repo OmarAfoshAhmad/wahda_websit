@@ -8,14 +8,10 @@ import { logger } from "@/lib/logger";
 import bcrypt from "bcryptjs";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
+import { clientIpFrom } from "@/lib/client-ip";
 
 async function getClientIp(): Promise<string | null> {
-  const h = await headers();
-  return (
-    h.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    h.get("x-real-ip") ??
-    null
-  );
+  return clientIpFrom(await headers());
 }
 
 export async function authenticate(prevState: unknown, formData: FormData) {

@@ -1,3 +1,4 @@
+import { clientIpFrom } from "@/lib/client-ip";
 import { NextRequest, NextResponse } from "next/server";
 import { randomInt } from "crypto";
 import prisma from "@/lib/prisma";
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest) {
   let card_number = typeof body?.card_number === "string" ? normalizeCardInput(body.card_number) : "";
 
   // ── Rate Limiting (IP + Phone) ──────────────────────────
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const ip = clientIpFrom(req.headers) ?? "unknown";
   const ipRateLimit = await checkRateLimit(`beneficiary-otp:${ip}`, "login");
   if (ipRateLimit) {
     return NextResponse.json({ error: ipRateLimit }, { status: 429 });
