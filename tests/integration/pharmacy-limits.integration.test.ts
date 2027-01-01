@@ -2,19 +2,31 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import prisma from "@/lib/prisma";
 import {
-  cancelPharmacyDispense,
-  cancelPharmacyPrescription,
-  createPharmacyPrescription,
-  dispenseChronicDrugs,
-  dispensePharmacyPrescriptionItems,
-  editPharmacyDispense,
+  cancelPharmacyDispense as cancelPharmacyDispenseAction,
+  cancelPharmacyPrescription as cancelPharmacyPrescriptionAction,
+  createPharmacyPrescription as createPharmacyPrescriptionAction,
+  dispenseChronicDrugs as dispenseChronicDrugsAction,
+  dispensePharmacyPrescriptionItems as dispensePharmacyPrescriptionItemsAction,
+  editPharmacyDispense as editPharmacyDispenseAction,
   getPharmacyBeneficiaryWorkspace,
-  reservePharmacyPrescriptionItems,
-  restorePharmacyDispenses,
+  reservePharmacyPrescriptionItems as reservePharmacyPrescriptionItemsAction,
+  restorePharmacyDispenses as restorePharmacyDispensesAction,
 } from "@/app/actions/pharmacy";
 import { ACTIVE_DISPENSE, getPharmacyUsage } from "@/lib/pharmacy/summary";
 import { setBeneficiaryChemicalEnabled, listPharmacyFamilies } from "@/app/actions/pharmacy-beneficiaries";
 import { calculateBeneficiaryBalance } from "@/lib/tx-balance-guard";
+
+// نتائج الإجراءات اتحاد أنواع (نجاح | خطأ)؛ الاختبار يقرأ حقولها مباشرة فنوحّدها هنا بدل تضييق كل استدعاء.
+type ActionResult = { error?: string; success?: boolean; duplicated?: boolean; prescriptionId?: string; dispenseId?: string } & Record<string, unknown>;
+const loose = <A extends unknown[]>(action: (...args: A) => Promise<unknown>) => (...args: A) => action(...args) as Promise<ActionResult>;
+const cancelPharmacyDispense = loose(cancelPharmacyDispenseAction);
+const cancelPharmacyPrescription = loose(cancelPharmacyPrescriptionAction);
+const createPharmacyPrescription = loose(createPharmacyPrescriptionAction);
+const dispenseChronicDrugs = loose(dispenseChronicDrugsAction);
+const dispensePharmacyPrescriptionItems = loose(dispensePharmacyPrescriptionItemsAction);
+const editPharmacyDispense = loose(editPharmacyDispenseAction);
+const reservePharmacyPrescriptionItems = loose(reservePharmacyPrescriptionItemsAction);
+const restorePharmacyDispenses = loose(restorePharmacyDispensesAction);
 
 /**
  * حدود الصيدلية على قاعدة حقيقية: الحد اليومي (ومع الطلبات المتزامنة)، صلاحية الوصفة ليوم إصدارها،
@@ -28,6 +40,7 @@ vi.mock("@/lib/session-guard", () => ({
   hasPermission: vi.fn((_session, key: string) => key !== "cancel_pharmacy_dispense_item" || sessionState.canCancelItems),
 }));
 vi.mock("@/lib/company-scope", () => ({
+  isCompanyClosedToFacility: vi.fn(async () => false),
   assertCompanyAccessForSession: vi.fn(async () => undefined),
   getAllowedCompanyIds: vi.fn(async () => [companyId]),
 }));
