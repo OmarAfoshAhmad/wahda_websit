@@ -78,10 +78,12 @@ export async function getSession(): Promise<Session | null> {
   }
 }
 
-export async function updateSession(request: NextRequest) {
+/** requestHeaders: ترويسات الطلب المعدّلة (nonce الـCSP) لتصل إلى التطبيق. */
+export async function updateSession(request: NextRequest, requestHeaders?: Headers) {
+  const next = () => NextResponse.next(requestHeaders ? { request: { headers: requestHeaders } } : undefined);
   const session = request.cookies.get("session")?.value;
   if (!session) {
-    const res = NextResponse.next();
+    const res = next();
     res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
     return res;
   }
@@ -95,7 +97,7 @@ export async function updateSession(request: NextRequest) {
     const iatAbsolute = typeof parsed.iat_absolute === "number" ? parsed.iat_absolute : 0;
     if (iatAbsolute > 0 && Date.now() - iatAbsolute > ABSOLUTE_TIMEOUT_MS) {
       // الجلسة تجاوزت الحد المطلق — حذف الكوكي وإجبار إعادة تسجيل الدخول
-      const res = NextResponse.next();
+      const res = next();
       res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
       res.cookies.set({
         name: "session",
@@ -110,7 +112,7 @@ export async function updateSession(request: NextRequest) {
     }
 
     parsed.expires = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    const res = NextResponse.next();
+    const res = next();
     res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
     res.cookies.set({
       name: "session",
@@ -123,7 +125,7 @@ export async function updateSession(request: NextRequest) {
     });
     return res;
   } catch {
-    const res = NextResponse.next();
+    const res = next();
     res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
     res.cookies.set({
       name: "session",
