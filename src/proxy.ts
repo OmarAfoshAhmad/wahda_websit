@@ -5,7 +5,9 @@ import { buildContentSecurityPolicy } from "@/lib/csp";
 export async function proxy(request: NextRequest) {
   // nonce جديد لكل طلب: يقرؤه Next من ترويسة الطلب لتوسيم سكربتاته، ويُعاد في ترويسة الاستجابة للمتصفح.
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-  const csp = buildContentSecurityPolicy(nonce, process.env.NODE_ENV === "production");
+  // خلف nginx يصل البروتوكول في X-Forwarded-Proto؛ الوصول المباشر على http يبقى بلا ترقية إلى https.
+  const viaHttps = request.headers.get("x-forwarded-proto") === "https" || request.nextUrl.protocol === "https:";
+  const csp = buildContentSecurityPolicy(nonce, process.env.NODE_ENV === "production", viaHttps);
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
