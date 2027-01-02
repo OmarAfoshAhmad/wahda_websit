@@ -1,5 +1,6 @@
 // صفحة شركة لخدمة (أسنان/بصريات/علاج طبيعي): مكوّن واحد تُحدَّد خصوصية كل خدمة فيه بـ cfg (انظر configs.ts).
 // أي تعديل هنا يسري على الخدمات الثلاث معًا. الفروسية لها صفحتها الخاصة (فئات حركة مستقلة).
+import { ServiceDeductForm } from "@/components/service-deduct-form";
 import { ServiceAddTransactionButton } from "@/components/service-add-transaction-button";
 import { redirect } from "next/navigation";
 import { getCappedWindow, getFiscalYear } from "@/lib/insurance/fiscal-year";
@@ -624,7 +625,8 @@ export async function ServiceCompanyPage({
         )}
 
         {hasServicePolicy && activeTab === "deduct" && (
-          <cfg.DeductForm
+          <ServiceDeductForm
+            service={cfg.slug}
             companyId={companyId}
             companyName={company.name}
             annualCeiling={ceiling}

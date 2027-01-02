@@ -1,4 +1,3 @@
-import type { ComponentType } from "react";
 import type { ManagerPermissions } from "@/lib/permissions";
 import type { ServiceIdentity } from "./service-identity";
 
@@ -13,6 +12,4 @@ export type ServiceCompanyConfig = ServiceIdentity & {
   /** وسيط تصدير المستفيدين (is_dental…). */
   exportFlag: string;
   remainingLabel: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  DeductForm: ComponentType<any>;
 };

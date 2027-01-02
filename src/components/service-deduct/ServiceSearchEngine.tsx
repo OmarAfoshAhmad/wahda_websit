@@ -3,10 +3,11 @@
 import React from "react";
 import { Search, Loader2, X } from "lucide-react";
 import { Button, Input, Card } from "@/components/ui";
-import { useOpticsDeductContext } from "./OpticsDeductContext";
+import { useServiceDeductContext } from "./ServiceDeductContext";
 
-export function OpticsSearchEngine() {
+export function ServiceSearchEngine() {
   const {
+    service,
     searchInput,
     setSearchInput,
     setCardNumber,
@@ -26,7 +27,7 @@ export function OpticsSearchEngine() {
     beneficiary,
     resetSearchState,
     setSelectedBeneficiaryId,
-  } = useOpticsDeductContext();
+  } = useServiceDeductContext();
 
   return (
     <>
@@ -35,9 +36,9 @@ export function OpticsSearchEngine() {
         <form onSubmit={handleSearch} className="flex flex-col gap-3 sm:flex-row">
           <div className="relative flex-1" ref={searchBoxRef}>
             <Input
-              id="optics-beneficiary-search"
-              name="optics-beneficiary-search"
-              aria-label="البحث عن مستفيد في خدمات البصريات"
+              id={`${service.slug}-beneficiary-search`}
+              name={`${service.slug}-beneficiary-search`}
+              aria-label={`البحث عن مستفيد في خدمات ${service.label}`}
               value={searchInput}
               onChange={(e) => {
                 const v = e.target.value;
@@ -119,7 +120,7 @@ export function OpticsSearchEngine() {
       {!beneficiary && recentBeneficiaries.length > 0 && (
         <Card className="p-3">
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-xs font-black text-slate-500 dark:text-slate-400">آخر 5 مستفيدين تم اقتطاع بصريات لهم</p>
+            <p className="text-xs font-black text-slate-500 dark:text-slate-400">آخر 5 مستفيدين تم اقتطاع {service.policyNoun} لهم</p>
             <button
               type="button"
               onClick={() => setRecentBeneficiaries([])}

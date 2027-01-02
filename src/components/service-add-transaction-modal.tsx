@@ -4,45 +4,29 @@ import React, { useState, useEffect, useRef } from "react";
 import { X, Search, Loader2, CheckCircle2, AlertCircle, CreditCard, CalendarDays } from "lucide-react";
 import { Button, Input, ConfirmationModal } from "@/components/ui";
 import { formatCurrency } from "@/lib/money";
-import { searchCompanyBeneficiaries as searchDental, getDentalBeneficiaryDetail } from "@/app/actions/dental";
-import { searchCompanyBeneficiaries as searchOptics, getOpticsBeneficiaryDetail } from "@/app/actions/optics";
-import { searchCompanyBeneficiaries as searchPhysiotherapy, getPhysiotherapyBeneficiaryDetail } from "@/app/actions/physiotherapy";
-import { searchCompanyBeneficiaries as searchEquestrian, getEquestrianBeneficiaryDetail } from "@/app/actions/equestrian";
 import { deductBalance } from "@/app/actions/deduction";
 import { EQUESTRIAN_CATEGORIES, EQUESTRIAN_CATEGORY_LABELS, type EquestrianCategory } from "@/lib/constants";
 import { useToast } from "@/components/toast";
+import { SERVICE_CLIENTS } from "@/components/service-client-config";
+import type { ServiceSlug } from "@/app/admin/_service-company/service-identity";
+import { DENTAL_SUB_CATEGORIES, computeDeductShares, coveragePercent, type DentalSubSettings } from "@/lib/service-deduct-math";
 import { useRouter } from "next/navigation";
 
 type BeneficiaryLite = { id: string; name: string; card_number: string };
-type SearchFn = (query: string, companyId: string) => Promise<{ error?: string; items?: BeneficiaryLite[] }>;
-type DetailFn = (id: string, companyId: string) => Promise<{ error?: string; beneficiary?: BeneficiaryLite; yearlyConsumed?: number }>;
-
-/** تصنيفات الأسنان الفرعية وتغطيتها من إعدادات الشركة. */
-type SubCategorySettings = Partial<Record<"ortho" | "implant" | "prosthetics", { enabled?: boolean; coverage?: number | string }>>;
-const DENTAL_SUB_CATEGORIES = [
-  { key: "ortho", value: "DENTAL_ORTHO", label: "تقويم الأسنان" },
-  { key: "implant", value: "DENTAL_IMPLANT", label: "زراعة الأسنان" },
-  { key: "prosthetics", value: "DENTAL_PROSTHETICS", label: "تركيبات الأسنان" },
-] as const;
 
 export type ServiceModalCode = "DENTAL" | "OPTICS" | "PHYSIOTHERAPY" | "EQUESTRIAN";
 type ServiceModalConfig = {
-  /** الاسم داخل الجمل: «سقف X السنوي»، «قيمة فاتورة X». */
-  label: string;
   /** عنوان النافذة كاملًا. */
   title: string;
-  /** العلاج الطبيعي بعدد الجلسات بلا نسب تغطية؛ غيره بالدينار ونسبة تحمّل. */
-  sessions: boolean;
   amountLabel: string;
-  search: SearchFn;
-  detail: DetailFn;
 };
 
+/** نصوص النافذة لكل خدمة؛ البحث والتفاصيل والوحدة من SERVICE_CLIENTS. */
 export const SERVICE_MODAL_CONFIGS: Record<ServiceModalCode, ServiceModalConfig> = {
-  DENTAL: { label: "الأسنان", title: "إضافة حركة أسنان يدوية", sessions: false, amountLabel: "قيمة فاتورة الأسنان", search: searchDental, detail: getDentalBeneficiaryDetail },
-  OPTICS: { label: "البصريات", title: "إضافة حركة بصريات يدوية", sessions: false, amountLabel: "قيمة فاتورة البصريات", search: searchOptics, detail: getOpticsBeneficiaryDetail },
-  PHYSIOTHERAPY: { label: "العلاج الطبيعي", title: "إضافة حركة علاج طبيعي يدوية", sessions: true, amountLabel: "عدد جلسات العلاج الطبيعي", search: searchPhysiotherapy, detail: getPhysiotherapyBeneficiaryDetail },
-  EQUESTRIAN: { label: "الفروسية", title: "إضافة حركة فروسية يدوية", sessions: false, amountLabel: "قيمة فاتورة الفروسية", search: searchEquestrian, detail: getEquestrianBeneficiaryDetail },
+  DENTAL: { title: "إضافة حركة أسنان يدوية", amountLabel: "قيمة فاتورة الأسنان" },
+  OPTICS: { title: "إضافة حركة بصريات يدوية", amountLabel: "قيمة فاتورة البصريات" },
+  PHYSIOTHERAPY: { title: "إضافة حركة علاج طبيعي يدوية", amountLabel: "عدد جلسات العلاج الطبيعي" },
+  EQUESTRIAN: { title: "إضافة حركة فروسية يدوية", amountLabel: "قيمة فاتورة الفروسية" },
 };
 
 interface FacilityOption {
@@ -62,7 +46,7 @@ export interface ServiceAddTransactionModalProps {
   copayPercentage: number;
   annualCeiling: number | null;
   /** إعدادات تصنيفات الأسنان (للأسنان فقط). */
-  dentalSettings?: SubCategorySettings | null;
+  dentalSettings?: DentalSubSettings | null;
 }
 
 const todayTripoli = () =>
@@ -86,10 +70,11 @@ function ServiceAddTransactionDialog({
   annualCeiling,
   dentalSettings,
 }: ServiceAddTransactionModalProps) {
-  const cfg = SERVICE_MODAL_CONFIGS[service];
+  // نصوص النافذة + ما تشترك فيه الخدمات (البحث والتفاصيل والتسمية)
+  const cfg = { ...SERVICE_CLIENTS[service.toLowerCase() as ServiceSlug], ...SERVICE_MODAL_CONFIGS[service] };
   const toast = useToast();
   const router = useRouter();
-  const unit = cfg.sessions ? "جلسة" : "د.ل";
+  const unit = cfg.unitLabel;
 
   // Search state
   const [searchInput, setSearchInput] = useState("");
@@ -233,22 +218,16 @@ function ServiceAddTransactionDialog({
   const amountNum = parseFloat(amount) || 0;
   const hasAmount = amountNum > 0;
 
-  const remainingCeiling = annualCeiling !== null ? Math.max(0, annualCeiling - yearlyConsumed) : null;
-  const remaining = remainingCeiling !== null ? remainingCeiling : Infinity;
-  const isCeilingExhausted = annualCeiling !== null && remaining <= 0;
-
   // الأسنان: تغطية التصنيف المختار؛ غيرها التغطية العامة. العلاج الطبيعي بلا تغطية مالية.
-  const subSettings = service === "DENTAL" ? dentalSettings : null;
-  const picked = DENTAL_SUB_CATEGORIES.find((item) => item.value === subCategory);
-  const pickedSettings = picked ? subSettings?.[picked.key] : undefined;
-  const categoryCoverage = pickedSettings?.enabled ? Number(pickedSettings.coverage) : 100 - copayPercentage;
-  const originalCompanyShare = amountNum * (categoryCoverage / 100);
-  const actualCompanyShare = annualCeiling === null ? originalCompanyShare : Math.min(originalCompanyShare, remaining);
-  const actualPatientShare = amountNum - actualCompanyShare;
-  const exceededSessions = annualCeiling === null ? 0 : Math.max(0, amountNum - remaining);
-  const isPartial = cfg.sessions
-    ? exceededSessions > 0 && remaining > 0
-    : annualCeiling !== null && originalCompanyShare > remaining && remaining > 0;
+  const subSettings = service === "DENTAL" ? dentalSettings ?? null : null;
+  const { remaining, actualCompanyShare, actualPatientShare, exceededSessions, isPartial, isCeilingExhausted } = computeDeductShares({
+    amountNum,
+    coveragePercent: coveragePercent(subSettings, service === "DENTAL" ? subCategory : null, copayPercentage),
+    ceiling: annualCeiling,
+    consumed: yearlyConsumed,
+    sessions: cfg.sessions,
+  });
+  const remainingCeiling = annualCeiling !== null ? remaining : null;
 
   const handleSubmit = async () => {
     if (!beneficiary || !amount) return;

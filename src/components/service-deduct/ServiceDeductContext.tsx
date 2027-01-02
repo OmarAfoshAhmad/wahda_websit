@@ -1,32 +1,20 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from "react";
-import { searchCompanyBeneficiaries, getDentalBeneficiaryDetail } from "@/app/actions/dental";
 import { deductBalance } from "@/app/actions/deduction";
 import { useToast } from "@/components/toast";
+import { EQUESTRIAN_CATEGORIES, EQUESTRIAN_CATEGORY_CEILINGS, EQUESTRIAN_CATEGORY_LABELS, type EquestrianCategory } from "@/lib/constants";
+import { asDentalSettings, computeDeductShares, coveragePercent } from "@/lib/service-deduct-math";
+import type { ServiceSlug } from "@/app/admin/_service-company/service-identity";
+import { SERVICE_CLIENTS, type ServiceBeneficiary, type ServiceClient, type ServiceSuggestion } from "@/components/service-client-config";
 
-export interface DentalBeneficiary {
-  id: string;
-  card_number: string;
-  name: string;
-  remaining_balance: number | null;
-  total_balance: number | null;
-  status: string;
-  hasCustomCeiling?: boolean;
-  company?: { id: string; name: string; code: string; logo?: string | null; dental_settings?: any; service_aliases?: any } | null;
-}
+const EMPTY_CATEGORY_CONSUMPTION: Record<EquestrianCategory, number> = {
+  [EQUESTRIAN_CATEGORIES.EMERGENCY]: 0,
+  [EQUESTRIAN_CATEGORIES.INPATIENT_SURGERY]: 0,
+};
 
-export interface DentalSuggestion {
-  id: string;
-  card_number: string;
-  name: string;
-  status: string;
-  remaining_balance: number | null;
-  total_balance: number | null;
-  hasCustomCeiling?: boolean;
-}
-
-interface DentalDeductContextValue {
+interface ServiceDeductContextValue {
+  service: ServiceClient;
   companyId: string;
   companyName: string;
   annualCeiling: number | null;
@@ -37,34 +25,42 @@ interface DentalDeductContextValue {
   setSearchInput: (v: string) => void;
   cardNumber: string;
   setCardNumber: (v: string) => void;
-  suggestions: DentalSuggestion[];
+  suggestions: ServiceSuggestion[];
   showSuggestions: boolean;
   setShowSuggestions: (v: boolean) => void;
   suggestionLoading: boolean;
   loading: boolean;
   searchBoxRef: React.RefObject<HTMLDivElement | null>;
   handleSearch: (e?: React.FormEvent, explicitCard?: string, explicitId?: string) => Promise<void>;
-  handleSelectSuggestion: (item: DentalSuggestion) => void;
+  handleSelectSuggestion: (item: ServiceSuggestion) => void;
   selectedBeneficiaryId: string | null;
   setSelectedBeneficiaryId: (id: string | null) => void;
 
   // Recent
-  recentBeneficiaries: DentalSuggestion[];
-  setRecentBeneficiaries: React.Dispatch<React.SetStateAction<DentalSuggestion[]>>;
-  handlePickRecent: (item: DentalSuggestion) => void;
+  recentBeneficiaries: ServiceSuggestion[];
+  setRecentBeneficiaries: React.Dispatch<React.SetStateAction<ServiceSuggestion[]>>;
+  handlePickRecent: (item: ServiceSuggestion) => void;
 
   // Beneficiary details
-  beneficiary: DentalBeneficiary | null;
-  setBeneficiary: React.Dispatch<React.SetStateAction<DentalBeneficiary | null>>;
+  beneficiary: ServiceBeneficiary | null;
+  setBeneficiary: React.Dispatch<React.SetStateAction<ServiceBeneficiary | null>>;
   yearlyConsumed: number;
   setYearlyConsumed: (v: number) => void;
+  /** المتبقي من السقف: سقف النوع المختار للفروسية، وإلا السقف السنوي (null = مفتوح). */
   remainingCeiling: number | null;
 
   // Deduction
   amount: string;
   setAmount: (v: string) => void;
+  /** تصنيف الأسنان الفرعي (الأسنان فقط). */
   subCategory: string;
   setSubCategory: (v: string) => void;
+  /** نوع خدمة الفروسية (الفروسية فقط): طوارئ أو إيواء وعمليات، لكل منهما سقف واستهلاك. */
+  selectedCategory: EquestrianCategory;
+  setSelectedCategory: (v: EquestrianCategory) => void;
+  selectedCategoryLabel: string;
+  selectedCategoryCeiling: number;
+  categoryCeilings: Record<EquestrianCategory, number>;
   showConfirm: boolean;
   setShowConfirm: (v: boolean) => void;
   deducting: boolean;
@@ -77,36 +73,40 @@ interface DentalDeductContextValue {
   resetSearchState: () => void;
 }
 
-const DentalDeductContext = createContext<DentalDeductContextValue | null>(null);
+const ServiceDeductContext = createContext<ServiceDeductContextValue | null>(null);
 
-export function useDentalDeductContext() {
-  const ctx = useContext(DentalDeductContext);
-  if (!ctx) throw new Error("useDentalDeductContext must be used inside DentalDeductProvider");
+export function useServiceDeductContext() {
+  const ctx = useContext(ServiceDeductContext);
+  if (!ctx) throw new Error("useServiceDeductContext must be used inside ServiceDeductProvider");
   return ctx;
 }
 
-export function DentalDeductProvider({
+export function ServiceDeductProvider({
+  service: slug,
   children,
   companyId,
   companyName,
   annualCeiling,
   copayPercentage,
 }: {
+  service: ServiceSlug;
   children: React.ReactNode;
   companyId: string;
   companyName: string;
   annualCeiling: number | null;
   copayPercentage: number;
 }) {
+  const service = SERVICE_CLIENTS[slug];
+  const isEquestrian = slug === "equestrian";
   const toast = useToast();
 
   const [searchInput, setSearchInput] = useState("");
   const [cardNumber, setCardNumber] = useState("");
   const [loading, setLoading] = useState(false);
   const [suggestionLoading, setSuggestionLoading] = useState(false);
-  const [suggestions, setSuggestions] = useState<DentalSuggestion[]>([]);
+  const [suggestions, setSuggestions] = useState<ServiceSuggestion[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [beneficiary, setBeneficiary] = useState<DentalBeneficiary | null>(null);
+  const [beneficiary, setBeneficiary] = useState<ServiceBeneficiary | null>(null);
   const [selectedBeneficiaryId, setSelectedBeneficiaryId] = useState<string | null>(null);
   const [yearlyConsumed, setYearlyConsumed] = useState(0);
 
@@ -114,22 +114,25 @@ export function DentalDeductProvider({
   const [success, setSuccess] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [subCategory, setSubCategory] = useState("DENTAL");
+  const [selectedCategory, setSelectedCategoryState] = useState<EquestrianCategory>(EQUESTRIAN_CATEGORIES.EMERGENCY);
+  const [consumptionByCategory, setConsumptionByCategory] = useState<Record<EquestrianCategory, number>>(EMPTY_CATEGORY_CONSUMPTION);
+  const [categoryCeilings, setCategoryCeilings] = useState<Record<EquestrianCategory, number>>(EQUESTRIAN_CATEGORY_CEILINGS);
   const [showConfirm, setShowConfirm] = useState(false);
   const [deducting, setDeducting] = useState(false);
 
-  const [recentBeneficiaries, setRecentBeneficiaries] = useState<DentalSuggestion[]>([]);
+  const [recentBeneficiaries, setRecentBeneficiaries] = useState<ServiceSuggestion[]>([]);
   const [recentHydrated, setRecentHydrated] = useState(false);
 
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
 
-  const RECENT_KEY = `wahda_recent_dental_${companyId}`;
+  const RECENT_KEY = `wahda_recent_${slug}_${companyId}`;
 
   // Load recent beneficiaries from localStorage
   useEffect(() => {
     try {
       const raw = localStorage.getItem(RECENT_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as DentalSuggestion[];
+        const parsed = JSON.parse(raw) as ServiceSuggestion[];
         setRecentBeneficiaries(Array.isArray(parsed) ? parsed.slice(0, 5) : []);
       }
     } catch {
@@ -149,7 +152,7 @@ export function DentalDeductProvider({
     }
   }, [recentBeneficiaries, recentHydrated, RECENT_KEY]);
 
-  const saveRecentBeneficiary = useCallback((item: DentalSuggestion) => {
+  const saveRecentBeneficiary = useCallback((item: ServiceSuggestion) => {
     setRecentBeneficiaries((prev) =>
       [item, ...prev.filter((x) => x.id !== item.id)].slice(0, 5)
     );
@@ -188,7 +191,7 @@ export function DentalDeductProvider({
     const timer = setTimeout(async () => {
       setSuggestionLoading(true);
       try {
-        const res = await searchCompanyBeneficiaries(q, companyId);
+        const res = await service.search(q, companyId);
         if (cancelled) return;
         setSuggestionLoading(false);
         if (res.error || !Array.isArray(res.items)) {
@@ -208,7 +211,7 @@ export function DentalDeductProvider({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [searchInput, companyId]);
+  }, [searchInput, companyId, service]);
 
   const resetSearchState = useCallback(() => {
     setSearchInput("");
@@ -219,13 +222,20 @@ export function DentalDeductProvider({
     setSelectedBeneficiaryId(null);
     setAmount("");
     setSubCategory("DENTAL");
+    setConsumptionByCategory(EMPTY_CATEGORY_CONSUMPTION);
     setShowConfirm(false);
     setError(null);
     setSuccess(null);
     setYearlyConsumed(0);
   }, []);
 
-  const handleSelectSuggestion = useCallback((item: DentalSuggestion) => {
+  const setSelectedCategory = useCallback((category: EquestrianCategory) => {
+    setSelectedCategoryState(category);
+    setShowConfirm(false);
+    setYearlyConsumed(consumptionByCategory[category] ?? 0);
+  }, [consumptionByCategory]);
+
+  const handleSelectSuggestion = useCallback((item: ServiceSuggestion) => {
     setCardNumber(item.card_number);
     setSearchInput(`${item.name} - ${item.card_number}`);
     setSelectedBeneficiaryId(item.id);
@@ -248,8 +258,7 @@ export function DentalDeductProvider({
       let matchedId = explicitId || selectedBeneficiaryId;
 
       if (!matchedId) {
-        // Find beneficiary details and current dental yearly consumed amount
-        const searchResults = await searchCompanyBeneficiaries(candidate, companyId);
+        const searchResults = await service.search(candidate, companyId);
         if (searchResults.error || !searchResults.items || searchResults.items.length === 0) {
           setLoading(false);
           setError("المستفيد غير موجود في هذه الشركة");
@@ -260,11 +269,11 @@ export function DentalDeductProvider({
         const matched = searchResults.items.find(
           (x) => x.card_number.toUpperCase() === candidate.toUpperCase()
         ) || searchResults.items[0];
-        
+
         matchedId = matched.id;
       }
 
-      const res = await getDentalBeneficiaryDetail(matchedId, companyId);
+      const res = await service.detail(matchedId, companyId);
       setLoading(false);
 
       if (res.error || !res.beneficiary) {
@@ -274,7 +283,17 @@ export function DentalDeductProvider({
         setCardNumber(b.card_number);
         setSearchInput(`${b.name} - ${b.card_number}`);
         setBeneficiary(b);
-        setYearlyConsumed(res.yearlyConsumed ?? 0);
+        if (isEquestrian) {
+          const nextConsumption = {
+            [EQUESTRIAN_CATEGORIES.EMERGENCY]: res.consumptionByCategory?.[EQUESTRIAN_CATEGORIES.EMERGENCY] ?? 0,
+            [EQUESTRIAN_CATEGORIES.INPATIENT_SURGERY]: res.consumptionByCategory?.[EQUESTRIAN_CATEGORIES.INPATIENT_SURGERY] ?? 0,
+          };
+          setConsumptionByCategory(nextConsumption);
+          if (res.categoryCeilings) setCategoryCeilings(res.categoryCeilings);
+          setYearlyConsumed(nextConsumption[selectedCategory] ?? 0);
+        } else {
+          setYearlyConsumed(res.yearlyConsumed ?? 0);
+        }
 
         saveRecentBeneficiary({
           id: b.id,
@@ -288,7 +307,7 @@ export function DentalDeductProvider({
 
         // Focus on the amount input after load
         setTimeout(() => {
-          const input = document.getElementById("dental-amount-input");
+          const input = document.getElementById(`${slug}-amount-input`);
           if (input) input.focus();
         }, 100);
       }
@@ -298,9 +317,9 @@ export function DentalDeductProvider({
         ? "تغيّرت نسخة التطبيق. حدّث الصفحة ثم أعد البحث."
         : "حدث خطأ في الاتصال. حاول مرة أخرى.");
     }
-  }, [cardNumber, searchInput, selectedBeneficiaryId, companyId, saveRecentBeneficiary]);
+  }, [cardNumber, searchInput, selectedBeneficiaryId, companyId, saveRecentBeneficiary, service, slug, isEquestrian, selectedCategory]);
 
-  const handlePickRecent = useCallback((item: DentalSuggestion) => {
+  const handlePickRecent = useCallback((item: ServiceSuggestion) => {
     handleSelectSuggestion(item);
     void handleSearch(undefined, item.card_number, item.id);
   }, [handleSelectSuggestion, handleSearch]);
@@ -318,8 +337,9 @@ export function DentalDeductProvider({
         beneficiary_id: beneficiary.id,
         card_number: beneficiary.card_number,
         amount: amountNum,
-        type: "DENTAL",
-        dentalSubCategory: subCategory,
+        type: service.code,
+        ...(slug === "dental" ? { dentalSubCategory: subCategory } : {}),
+        ...(isEquestrian ? { equestrianSubCategory: selectedCategory } : {}),
         requestId: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`,
       });
 
@@ -330,27 +350,25 @@ export function DentalDeductProvider({
         setError(res.error);
       } else {
         setSuccess("تمت عملية الاقتطاع بنجاح");
-        toast.success(`تم تسجيل خصم بقيمة ${amountNum.toLocaleString("ar-LY")} د.ل بنجاح!`);
-        
-        // Update yearly consumed amount
-        const settings = beneficiary.company?.dental_settings ? (beneficiary.company.dental_settings as any) : null;
-        let categoryCoverage = 100 - copayPercentage; // default coverage
-        if (subCategory === "DENTAL_ORTHO" && settings?.ortho?.enabled) {
-          categoryCoverage = Number(settings.ortho.coverage);
-        } else if (subCategory === "DENTAL_IMPLANT" && settings?.implant?.enabled) {
-          categoryCoverage = Number(settings.implant.coverage);
-        } else if (subCategory === "DENTAL_PROSTHETICS" && settings?.prosthetics?.enabled) {
-          categoryCoverage = Number(settings.prosthetics.coverage);
+        toast.success(`تم تسجيل خصم بقيمة ${amountNum.toLocaleString("ar-LY")} ${service.unitLabel} بنجاح!`);
+
+        // تحديث المستهلك على الشاشة دون إعادة التحميل
+        const ceiling = isEquestrian ? categoryCeilings[selectedCategory] : annualCeiling;
+        const settings = slug === "dental" ? asDentalSettings(beneficiary.company?.dental_settings) : null;
+        const added = service.sessions
+          ? amountNum
+          : computeDeductShares({
+              amountNum,
+              coveragePercent: coveragePercent(settings, slug === "dental" ? subCategory : null, copayPercentage),
+              ceiling,
+              consumed: yearlyConsumed,
+              sessions: false,
+            }).actualCompanyShare;
+
+        setYearlyConsumed((prev) => prev + added);
+        if (isEquestrian) {
+          setConsumptionByCategory((prev) => ({ ...prev, [selectedCategory]: (prev[selectedCategory] ?? 0) + added }));
         }
-        const effectiveCopay = 100 - categoryCoverage;
-        const copayFactor = effectiveCopay / 100;
-        const originalCompanyShare = amountNum * (1 - copayFactor);
-        const remaining = annualCeiling !== null ? Math.max(0, annualCeiling - yearlyConsumed) : Infinity;
-        const addedCompanyShare = annualCeiling === null
-          ? originalCompanyShare
-          : Math.min(originalCompanyShare, remaining);
-          
-        setYearlyConsumed((prev) => prev + addedCompanyShare);
         setTimeout(() => { setSuccess(null); setAmount(""); }, 5000);
       }
     } catch {
@@ -358,13 +376,18 @@ export function DentalDeductProvider({
       setShowConfirm(false);
       setError("حدث خطأ في الاتصال. حاول مرة أخرى.");
     }
-  }, [beneficiary, amount, subCategory, yearlyConsumed, annualCeiling, copayPercentage, toast]);
+  }, [beneficiary, amount, service, slug, isEquestrian, subCategory, selectedCategory, categoryCeilings, yearlyConsumed, annualCeiling, copayPercentage, toast]);
 
-  const remainingCeiling = annualCeiling !== null ? Math.max(0, annualCeiling - yearlyConsumed) : null;
+  const selectedCategoryCeiling = categoryCeilings[selectedCategory];
+  const selectedCategoryLabel = EQUESTRIAN_CATEGORY_LABELS[selectedCategory];
+  const remainingCeiling = isEquestrian
+    ? Math.max(0, selectedCategoryCeiling - yearlyConsumed)
+    : annualCeiling !== null ? Math.max(0, annualCeiling - yearlyConsumed) : null;
 
   return (
-    <DentalDeductContext.Provider
+    <ServiceDeductContext.Provider
       value={{
+        service,
         companyId,
         companyName,
         annualCeiling,
@@ -395,6 +418,11 @@ export function DentalDeductProvider({
         setAmount,
         subCategory,
         setSubCategory,
+        selectedCategory,
+        setSelectedCategory,
+        selectedCategoryLabel,
+        selectedCategoryCeiling,
+        categoryCeilings,
         showConfirm,
         setShowConfirm,
         deducting,
@@ -406,6 +434,6 @@ export function DentalDeductProvider({
       }}
     >
       {children}
-    </DentalDeductContext.Provider>
+    </ServiceDeductContext.Provider>
   );
 }

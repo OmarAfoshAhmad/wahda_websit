@@ -2,25 +2,28 @@
 
 import React from "react";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
-import { DentalDeductProvider, useDentalDeductContext } from "./dental-deduct/DentalDeductContext";
-import { DentalSearchEngine } from "./dental-deduct/DentalSearchEngine";
-import { DentalBeneficiaryCard } from "./dental-deduct/DentalBeneficiaryCard";
-import { DentalDeductionAction } from "./dental-deduct/DentalDeductionAction";
+import type { ServiceSlug } from "@/app/admin/_service-company/service-identity";
+import { ServiceDeductProvider, useServiceDeductContext } from "./service-deduct/ServiceDeductContext";
+import { ServiceSearchEngine } from "./service-deduct/ServiceSearchEngine";
+import { ServiceBeneficiaryCard } from "./service-deduct/ServiceBeneficiaryCard";
+import { ServiceDeductionAction } from "./service-deduct/ServiceDeductionAction";
 
 interface Props {
+  /** الخدمة: أسنان أو بصريات أو علاج طبيعي أو فروسية. */
+  service: ServiceSlug;
   companyId: string;
   companyName: string;
   annualCeiling: number | null;
   copayPercentage: number;
 }
 
-function DentalDeductFormInner() {
-  const { beneficiary, error, success } = useDentalDeductContext();
+function ServiceDeductFormInner() {
+  const { beneficiary, error, success } = useServiceDeductContext();
 
   return (
     <div className="space-y-4">
       {/* محرك البحث التفاعلي والـ Autocomplete */}
-      <DentalSearchEngine />
+      <ServiceSearchEngine />
 
       {/* ─── رسائل الخطأ / النجاح المشتركة ─── */}
       <div className="max-w-2xl mx-auto">
@@ -42,10 +45,10 @@ function DentalDeductFormInner() {
       {beneficiary && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 animate-in fade-in zoom-in-95 duration-500">
           <div className="order-1 lg:order-1">
-            <DentalBeneficiaryCard />
+            <ServiceBeneficiaryCard />
           </div>
           <div className="order-2 lg:order-2">
-            <DentalDeductionAction />
+            <ServiceDeductionAction />
           </div>
         </div>
       )}
@@ -53,20 +56,23 @@ function DentalDeductFormInner() {
   );
 }
 
-export function DentalDeductForm({
+/** شاشة الخصم لكل الخدمات: بحث عن المستفيد ثم بطاقته والخصم، والفروق في service. */
+export function ServiceDeductForm({
+  service,
   companyId,
   companyName,
   annualCeiling,
   copayPercentage,
 }: Props) {
   return (
-    <DentalDeductProvider
+    <ServiceDeductProvider
+      service={service}
       companyId={companyId}
       companyName={companyName}
       annualCeiling={annualCeiling}
       copayPercentage={copayPercentage}
     >
-      <DentalDeductFormInner />
-    </DentalDeductProvider>
+      <ServiceDeductFormInner />
+    </ServiceDeductProvider>
   );
 }

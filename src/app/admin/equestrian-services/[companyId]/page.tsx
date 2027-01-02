@@ -10,7 +10,7 @@ import { Shell } from "@/components/shell";
 import { Card, Badge } from "@/components/ui";
 import Link from "next/link";
 import { ArrowRight, Building2, Users, ShieldCheck, History, Printer, Search, ChevronLeft, ChevronRight, CalendarDays, RotateCcw, FileSpreadsheet, Download } from "lucide-react";
-import { EquestrianDeductForm } from "@/components/equestrian-deduct-form";
+import { ServiceDeductForm } from "@/components/service-deduct-form";
 import { ServiceAddTransactionButton } from "@/components/service-add-transaction-button";
 import { formatDateTripoli } from "@/lib/datetime";
 import { TransactionEditModal } from "@/components/transaction-edit-modal";
@@ -631,7 +631,8 @@ export default async function EquestrianCompanyPage({
         )}
 
         {equestrianPolicy && activeTab === "deduct" && (
-          <EquestrianDeductForm
+          <ServiceDeductForm
+            service="equestrian"
             companyId={companyId}
             companyName={company.name}
             annualCeiling={ceiling}

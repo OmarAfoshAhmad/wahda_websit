@@ -1,6 +1,3 @@
-import { DentalDeductForm } from "@/components/dental-deduct-form";
-import { OpticsDeductForm } from "@/components/optics-deduct-form";
-import { PhysiotherapyDeductForm } from "@/components/physiotherapy-deduct-form";
 import type { ServiceCompanyConfig } from "./service-config";
 import { SERVICE_IDENTITIES } from "./service-identity";
 
@@ -12,7 +9,6 @@ export const DENTAL_CONFIG: ServiceCompanyConfig = {
   settingsKey: "dental_settings",
   exportFlag: "is_dental",
   remainingLabel: "الرصيد المتبقي",
-  DeductForm: DentalDeductForm,
 };
 
 export const OPTICS_CONFIG: ServiceCompanyConfig = {
@@ -22,7 +18,6 @@ export const OPTICS_CONFIG: ServiceCompanyConfig = {
   viewPermission: "view_optics_beneficiaries",
   exportFlag: "is_optics",
   remainingLabel: "الرصيد المتبقي",
-  DeductForm: OpticsDeductForm,
 };
 
 export const PHYSIOTHERAPY_CONFIG: ServiceCompanyConfig = {
@@ -32,7 +27,6 @@ export const PHYSIOTHERAPY_CONFIG: ServiceCompanyConfig = {
   viewPermission: "view_physiotherapy_beneficiaries",
   exportFlag: "is_physiotherapy",
   remainingLabel: "المتبقي من الجلسات",
-  DeductForm: PhysiotherapyDeductForm,
 };
 
 /** الخدمات التي تستعمل صفحتي الشركة والقائمة المشتركتين (الفروسية لها صفحاتها). */
