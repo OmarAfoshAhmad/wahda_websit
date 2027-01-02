@@ -1,3 +1,4 @@
+import { secureCookies } from "@/lib/cookie-secure";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
@@ -51,7 +52,7 @@ export async function login(user: {
   (await cookies()).set("session", session, {
     expires,
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: secureCookies(),
     sameSite: "strict",
     path: "/",
   });
@@ -61,7 +62,7 @@ export async function logout() {
   (await cookies()).set("session", "", {
     expires: new Date(0),
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: secureCookies(),
     sameSite: "strict",
     path: "/",
   });
@@ -103,7 +104,7 @@ export async function updateSession(request: NextRequest, requestHeaders?: Heade
         name: "session",
         value: "",
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
+        secure: secureCookies(),
         sameSite: "strict",
         path: "/",
         expires: new Date(0),
@@ -118,7 +119,7 @@ export async function updateSession(request: NextRequest, requestHeaders?: Heade
       name: "session",
       value: await encrypt(parsed as Record<string, unknown>),
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: secureCookies(),
       sameSite: "strict",
       path: "/",
       expires: parsed.expires as Date,
@@ -131,7 +132,7 @@ export async function updateSession(request: NextRequest, requestHeaders?: Heade
       name: "session",
       value: "",
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: secureCookies(),
       sameSite: "strict",
       path: "/",
       expires: new Date(0),

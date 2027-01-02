@@ -63,6 +63,7 @@ docker run -d \
   --name "$CANDIDATE_CONTAINER" \
   --restart unless-stopped \
   --env-file "$ENV_FILE" \
+  -e INSECURE_COOKIES=true \
   ${REDIS_PW:+ -e "REDIS_URL=redis://:${REDIS_PW}@wahda_redis:6379"} \
   --network "$NETWORK_NAME" \
   -p "$CANDIDATE_PORT:3000" \

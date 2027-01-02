@@ -1,3 +1,4 @@
+import { secureCookies } from "@/lib/cookie-secure";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 
@@ -39,7 +40,7 @@ export async function beneficiaryLogin(data: Omit<BeneficiarySession, "type">) {
   (await cookies()).set(COOKIE_NAME, token, {
     expires,
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: secureCookies(),
     sameSite: "strict",
     path: "/",
   });
@@ -49,7 +50,7 @@ export async function beneficiaryLogout() {
   (await cookies()).set(COOKIE_NAME, "", {
     expires: new Date(0),
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: secureCookies(),
     sameSite: "strict",
     path: "/",
   });
