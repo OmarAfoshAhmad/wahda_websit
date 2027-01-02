@@ -9,6 +9,7 @@
     "preview": "next build && next start",
     "lint": "eslint",
     "test": "vitest run",
+    "test:db:create": "node scripts/create-test-db.js",
     "test:integration": "node scripts/run-integration-tests.js",
     "audit:money-drift": "node scripts/check-money-drift.js",
     "audit:overdrawn": "node scripts/audit-overdrawn-balances.js",

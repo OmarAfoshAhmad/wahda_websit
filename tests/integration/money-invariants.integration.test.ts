@@ -23,6 +23,7 @@ vi.mock("@/lib/session-guard", () => ({
   hasPermission: vi.fn(() => true),
 }));
 vi.mock("@/lib/company-scope", () => ({
+  isCompanyClosedToFacility: vi.fn(async () => false),
   assertCompanyAccessForSession: vi.fn(async () => undefined),
   getAllowedCompanyIds: vi.fn(async () => [companyId]),
 }));
