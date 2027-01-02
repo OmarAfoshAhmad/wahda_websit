@@ -91,7 +91,8 @@ describe("beneficiary balance settled on save", () => {
     await prisma.transaction.createMany({ data: [
       { ...common, company_id: companyId, policy_period_id: activePolicyId, amount: 80, actual_company_share: 30, type: "GENERAL" },
       { ...common, company_id: companyId, policy_period_id: activePolicyId, amount: 50, type: "PHARMACY" },
-      { ...common, company_id: companyId, policy_period_id: archivedPolicyId, amount: 90, type: "IMPORT" },
+      // حركة من وثيقة مؤرشفة: ليست IMPORT لأن القاعدة تسمح باستيراد نشط واحد فقط لكل مستفيد (uniq_active_import_per_beneficiary).
+      { ...common, company_id: companyId, policy_period_id: archivedPolicyId, amount: 90, type: "SUPPLIES" },
     ] });
 
     const edit = { id: person.id, name: "اسم بعد التعديل", card_number: card, status: "ACTIVE" as const };
