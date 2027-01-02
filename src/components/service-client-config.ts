@@ -1,6 +1,4 @@
-import { searchCompanyBeneficiaries as searchDental, getDentalBeneficiaryDetail } from "@/app/actions/dental";
-import { searchCompanyBeneficiaries as searchOptics, getOpticsBeneficiaryDetail } from "@/app/actions/optics";
-import { searchCompanyBeneficiaries as searchPhysiotherapy, getPhysiotherapyBeneficiaryDetail } from "@/app/actions/physiotherapy";
+import { searchServiceBeneficiaries, getServiceBeneficiaryDetail } from "@/app/actions/service-beneficiaries";
 import { searchCompanyBeneficiaries as searchEquestrian, getEquestrianBeneficiaryDetail } from "@/app/actions/equestrian";
 import type { EquestrianCategory } from "@/lib/constants";
 import type { PolicyStatusView } from "@/components/policy-status-banner";
@@ -57,9 +55,16 @@ const client = (slug: ServiceSlug, search: SearchFn, detail: DetailFn, defaultTi
   detail,
 });
 
+/** الأسنان والبصريات والعلاج الطبيعي تشترك في إجراءات القراءة؛ الفروسية لها إجراءاتها (أنواع الخدمة). */
+const shared = (slug: "dental" | "optics" | "physiotherapy") => client(
+  slug,
+  ((query, companyId) => searchServiceBeneficiaries(slug, query, companyId)) as SearchFn,
+  ((id, companyId) => getServiceBeneficiaryDetail(slug, id, companyId)) as DetailFn,
+);
+
 export const SERVICE_CLIENTS: Record<ServiceSlug, ServiceClient> = {
-  dental: client("dental", searchDental, getDentalBeneficiaryDetail as DetailFn),
-  optics: client("optics", searchOptics, getOpticsBeneficiaryDetail as DetailFn),
-  physiotherapy: client("physiotherapy", searchPhysiotherapy, getPhysiotherapyBeneficiaryDetail as DetailFn),
+  dental: shared("dental"),
+  optics: shared("optics"),
+  physiotherapy: shared("physiotherapy"),
   equestrian: client("equestrian", searchEquestrian, getEquestrianBeneficiaryDetail as DetailFn, "الفروسية"),
 };
