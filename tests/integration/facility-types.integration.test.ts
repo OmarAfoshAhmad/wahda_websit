@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import ExcelJS from "exceljs";
 import prisma from "@/lib/prisma";
-import { bulkUpdateFacilityPermission, importFacilityTypesFromExcel } from "@/app/actions/facility";
+import { bulkUpdateFacilityPermission, importFacilityTypesFromExcel, updateFacility } from "@/app/actions/facility";
 
 /**
  * تصحيح نوع المرافق من Excel (معاينة ثم تطبيق) والمنح الجماعي للصلاحيات:
@@ -73,6 +73,25 @@ describe("facility types", () => {
     expect(res.notFound).toEqual([user("admin")]);
     const audit = await prisma.auditLog.findFirst({ where: { facility_id: ids.actor, action: "IMPORT_FACILITY_TYPES" } });
     expect((audit?.metadata as { changed: number }).changed).toBe(3);
+  });
+
+  it("تعديل النوع من شاشة التعديل يضبط خدمات المرفق على نوعه ويُبقي الصلاحيات الأخرى", async () => {
+    const before = await prisma.facility.findUniqueOrThrow({ where: { id: ids.hosp } });
+    await prisma.facility.update({ where: { id: ids.hosp }, data: { manager_permissions: { ...(before.manager_permissions as object), dental_services: true, optics_services: true, export_data: true } } });
+    const hosp = await prisma.facility.findUniqueOrThrow({ where: { id: ids.hosp } });
+    const res = await updateFacility({ id: ids.hosp, name: hosp.name, username: hosp.username, facility_type: "PHARMACY" });
+    expect(res.error).toBeUndefined();
+    const perms = (await prisma.facility.findUniqueOrThrow({ where: { id: ids.hosp } })).manager_permissions as Record<string, boolean>;
+    expect(perms.pharmacy_services).toBe(true);
+    expect(perms.dental_services).toBe(false);
+    expect(perms.optics_services).toBe(false);
+    expect(perms.export_data).toBe(true);
+    // إعادة الحفظ بنفس النوع لا تلمس الصلاحيات
+    await prisma.facility.update({ where: { id: ids.hosp }, data: { manager_permissions: { ...perms, dental_services: true } } });
+    await updateFacility({ id: ids.hosp, name: hosp.name, username: hosp.username, facility_type: "PHARMACY" });
+    const again = (await prisma.facility.findUniqueOrThrow({ where: { id: ids.hosp } })).manager_permissions as Record<string, boolean>;
+    expect(again.dental_services).toBe(true);
+    await prisma.facility.update({ where: { id: ids.hosp }, data: { facility_type: "HOSPITAL", manager_permissions: before.manager_permissions as object } });
   });
 
   it("نوع غير معروف أو عمود ناقص أو بلا صلاحية", async () => {

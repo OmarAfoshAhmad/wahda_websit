@@ -9,7 +9,9 @@ import ExcelJS from "exceljs";
 import { revalidatePath } from "next/cache";
 import {
   getAllPermissionsEnabled,
+  FACILITY_SERVICE_KEYS,
   getDefaultFacilityPermissions,
+  getFacilityTypeServiceKeys,
   isPermissionAllowedForRole,
   normalizeManagerPermissionsForRole,
   PERMISSION_KEYS,
@@ -132,6 +134,16 @@ export async function updateFacility(data: {
     username,
     facility_type: finalType
   };
+
+  // تغيير النوع يُعيد ضبط خدمات المرفق الخمس على خدمة نوعه فقط؛ بقية صلاحياته (التصدير، الإلغاء...) تبقى كما هي
+  const typeChanged = normalizeFacilityTypeOverride(facility.facility_type) !== finalType;
+  if (typeChanged) {
+    const current = normalizeManagerPermissionsForRole("FACILITY", facility.manager_permissions);
+    const typeServiceKeys = new Set<string>(getFacilityTypeServiceKeys(finalType));
+    const next = { ...current };
+    for (const key of FACILITY_SERVICE_KEYS) next[key] = typeServiceKeys.has(key);
+    updateData.manager_permissions = normalizeManagerPermissionsForRole("FACILITY", next) as unknown as Record<string, boolean>;
+  }
 
   if (data.resetPassword) {
     const tempPassword = "123456";
