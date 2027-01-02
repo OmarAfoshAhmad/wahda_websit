@@ -2,49 +2,42 @@ import { DentalDeductForm } from "@/components/dental-deduct-form";
 import { OpticsDeductForm } from "@/components/optics-deduct-form";
 import { PhysiotherapyDeductForm } from "@/components/physiotherapy-deduct-form";
 import type { ServiceCompanyConfig } from "./service-config";
+import { SERVICE_IDENTITIES } from "./service-identity";
 
 export const DENTAL_CONFIG: ServiceCompanyConfig = {
-  code: "DENTAL",
-  slug: "dental",
-  title: "خدمات الأسنان",
-  policyNoun: "أسنان",
+  ...SERVICE_IDENTITIES.dental,
   contextLabel: "أسنان",
   servicePermission: "dental_services",
   viewPermission: "view_dental_beneficiaries",
   settingsKey: "dental_settings",
   exportFlag: "is_dental",
-  unitLabel: "د.ل",
   remainingLabel: "الرصيد المتبقي",
-  sessions: false,
   DeductForm: DentalDeductForm,
 };
 
 export const OPTICS_CONFIG: ServiceCompanyConfig = {
-  code: "OPTICS",
-  slug: "optics",
-  title: "خدمات البصريات",
-  policyNoun: "بصريات",
+  ...SERVICE_IDENTITIES.optics,
   contextLabel: "بصريات",
   servicePermission: "optics_services",
   viewPermission: "view_optics_beneficiaries",
   exportFlag: "is_optics",
-  unitLabel: "د.ل",
   remainingLabel: "الرصيد المتبقي",
-  sessions: false,
   DeductForm: OpticsDeductForm,
 };
 
 export const PHYSIOTHERAPY_CONFIG: ServiceCompanyConfig = {
-  code: "PHYSIOTHERAPY",
-  slug: "physiotherapy",
-  title: "خدمات العلاج الطبيعي",
-  policyNoun: "علاج طبيعي",
+  ...SERVICE_IDENTITIES.physiotherapy,
   contextLabel: "علاج طبيعي",
   servicePermission: "physiotherapy_services",
   viewPermission: "view_physiotherapy_beneficiaries",
   exportFlag: "is_physiotherapy",
-  unitLabel: "جلسة",
   remainingLabel: "المتبقي من الجلسات",
-  sessions: true,
   DeductForm: PhysiotherapyDeductForm,
 };
+
+/** الخدمات التي تستعمل صفحتي الشركة والقائمة المشتركتين (الفروسية لها صفحاتها). */
+export const SERVICE_COMPANY_CONFIGS = {
+  dental: DENTAL_CONFIG,
+  optics: OPTICS_CONFIG,
+  physiotherapy: PHYSIOTHERAPY_CONFIG,
+} as const;

@@ -5,7 +5,7 @@ import { getSessionWithFreshPermissions, hasPermission } from "@/lib/session-gua
 import { Shell } from "@/components/shell";
 import { Card } from "@/components/ui";
 import Link from "next/link";
-import { EquestrianImportUploader } from "@/components/equestrian-import-uploader";
+import { ServiceCompanyImportUploader } from "@/components/service-company-import-uploader";
 
 export default async function EquestrianServicesPage({
   searchParams,
@@ -237,7 +237,7 @@ export default async function EquestrianServicesPage({
                     📋 تعليمات الاستيراد: اختر شركة التأمين المستهدفة، ثم ارفع ملف Excel يحتوي على أعمدة <code className="bg-teal-100 dark:bg-teal-800 px-1 rounded">card_number</code> و <code className="bg-teal-100 dark:bg-teal-800 px-1 rounded">name</code>. سيتم ربط المستفيدين تلقائياً بالشركة المختارة.
                   </p>
                 </div>
-                <EquestrianImportUploader companies={allCompaniesForImport} />
+                <ServiceCompanyImportUploader companies={allCompaniesForImport} />
               </div>
             )}
           </div>

@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * EquestrianImportUploader
- * ====================
- * نافذة استيراد مستفيدي شركات الفروسية — مشابهة لـ ImportUploader
- * لكن مع إضافة حقل اختيار شركة التأمين المستهدفة.
+ * ServiceCompanyImportUploader
+ * ============================
+ * نافذة استيراد مستفيدي شركات خدمة (أسنان/بصريات/علاج طبيعي/فروسية) — مشابهة لـ ImportUploader
+ * لكن مع إضافة حقل اختيار شركة التأمين المستهدفة. لا فرق بين الخدمات: الاستيراد عام عبر /api/import-jobs.
  */
 
 import React, { useEffect, useState } from "react";
@@ -33,7 +33,7 @@ interface Props {
   companies: Company[];
 }
 
-export function EquestrianImportUploader({ companies }: Props) {
+export function ServiceCompanyImportUploader({ companies }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<{ error?: string } | null>(null);
@@ -184,11 +184,11 @@ export function EquestrianImportUploader({ companies }: Props) {
           )}
         </div>
 
-        <input type="file" id="equestrian-file-upload" className="hidden" accept=".xlsx,.xls" onChange={handleFileChange} />
+        <input type="file" id="dental-file-upload" className="hidden" accept=".xlsx,.xls" onChange={handleFileChange} />
 
         <div className="mx-auto mt-5 flex w-full max-w-sm flex-col items-center space-y-3">
           <label
-            htmlFor="equestrian-file-upload"
+            htmlFor="dental-file-upload"
             className={`flex h-12 w-full items-center justify-center rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition-colors ${
               isBusy ? "opacity-50 pointer-events-none" : ""
             }`}

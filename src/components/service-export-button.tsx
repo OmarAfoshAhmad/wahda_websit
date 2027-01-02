@@ -1,16 +1,14 @@
 "use client";
 
-/**
- * EquestrianExportButton
- * ==================
- * زر تصدير كشف فروسية منظم لكل شركة أو جميع الشركات
- */
+/** زر تصدير كشف حركات خدمة لكل شركة أو جميع الشركات (الأسنان/البصريات/العلاج الطبيعي/الفروسية). */
 
 import React from "react";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui";
 
 interface Props {
+  /** جزء المسار: يصدّر من /api/{slug}-export. */
+  slug: string;
   companyId?: string;
   companyName?: string;
   searchQuery?: string;
@@ -18,7 +16,7 @@ interface Props {
   toDate?: string;
 }
 
-export function EquestrianExportButton({ companyId, companyName, searchQuery, fromDate, toDate }: Props) {
+export function ServiceExportButton({ slug, companyId, companyName, searchQuery, fromDate, toDate }: Props) {
   const handleExport = () => {
     const params = new URLSearchParams();
     if (companyId) params.set("company", companyId);
@@ -26,7 +24,7 @@ export function EquestrianExportButton({ companyId, companyName, searchQuery, fr
     if (fromDate) params.set("from", fromDate);
     if (toDate) params.set("to", toDate);
 
-    window.open(`/api/equestrian-export?${params.toString()}`, "_blank");
+    window.open(`/api/${slug}-export?${params.toString()}`, "_blank");
   };
 
   return (
