@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 import prisma from "@/lib/prisma";
 import { requireActiveFacilitySession, hasPermission } from "@/lib/session-guard";
 import { createFacilitySchema, updateFacilitySchema } from "@/lib/validation";
-import { inferFacilityTypeFromText, normalizeFacilityTypeOverride, type FacilityType } from "@/lib/facility-type";
+import { FACILITY_TYPES, getFacilityTypeLabel, inferFacilityTypeFromText, normalizeFacilityTypeOverride, type FacilityType } from "@/lib/facility-type";
 import ExcelJS from "exceljs";
 import { revalidatePath } from "next/cache";
 import {
@@ -486,6 +486,88 @@ export async function importFacilitiesFromExcel(formData: FormData): Promise<{
   return { created, skipped, errors };
 }
 
+export type FacilityTypeImportResult = {
+  error?: string;
+  applied?: boolean;
+  changes?: Array<{ username: string; name: string; from: FacilityType | null; to: FacilityType }>;
+  unchanged?: number;
+  notFound?: string[];
+  errors?: string[];
+};
+
+/**
+ * تحديث نوع المرافق الموجودة من ملف Excel (أعمدة: اسم المستخدم + نوع المرفق، بالاسم العربي أو الرمز).
+ * بلا apply يعرض ما سيتغير فقط؛ مع apply=1 يطبّقه ويسجّله في سجل التدقيق. لا يمسّ أي حقل آخر.
+ */
+export async function importFacilityTypesFromExcel(formData: FormData): Promise<FacilityTypeImportResult> {
+  const session = await requireActiveFacilitySession();
+  if (!session || !hasPermission(session, "edit_facility")) return { error: "غير مصرح لك بتعديل المرافق" };
+
+  const file = formData.get("file") as File | null;
+  if (!file) return { error: "لم يتم اختيار ملف" };
+  if (!file.name.match(/\.xlsx$/i)) return { error: "يجب أن يكون الملف بصيغة Excel (.xlsx)" };
+  if (file.size > 10 * 1024 * 1024) return { error: "حجم الملف يتجاوز الحد المسموح (10 ميجابايت)" };
+  const apply = formData.get("apply") === "1";
+
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await file.arrayBuffer());
+  const sheet = workbook.worksheets[0];
+  if (!sheet) return { error: "الملف فارغ أو لا يحتوي على بيانات" };
+
+  const headers: Record<number, string> = {};
+  sheet.getRow(1).eachCell((cell, col) => { headers[col] = String(cell.value ?? "").trim().toLowerCase(); });
+  const findCol = (keys: string[]) => Object.entries(headers).find(([, v]) => keys.some((k) => v === k))?.[0];
+  const userCol = Number(findCol(["اسم المستخدم", "username"]));
+  const typeCol = Number(findCol(["نوع المرفق", "facility_type", "type"]));
+  if (!userCol || !typeCol) return { error: "يجب أن يحتوي الملف على عمودي: اسم المستخدم + نوع المرفق" };
+
+  const byLabel = new Map<string, FacilityType>(FACILITY_TYPES.map((type) => [getFacilityTypeLabel(type), type]));
+  const errors: string[] = [];
+  const wanted = new Map<string, FacilityType>();
+  for (let r = 2; r <= sheet.rowCount; r++) {
+    const row = sheet.getRow(r);
+    const username = String(row.getCell(userCol).value ?? "").trim().toLowerCase();
+    const rawType = String(row.getCell(typeCol).value ?? "").trim();
+    if (!username && !rawType) continue;
+    const type = byLabel.get(rawType) ?? normalizeFacilityTypeOverride(rawType);
+    if (!username || !type) { errors.push(`الصف ${r}: ${!username ? "اسم المستخدم ناقص" : `نوع غير معروف «${rawType}»`}`); continue; }
+    if (wanted.has(username) && wanted.get(username) !== type) { errors.push(`الصف ${r}: «${username}» مكرر بنوعين مختلفين`); continue; }
+    wanted.set(username, type);
+  }
+  if (wanted.size === 0) return { error: errors[0] ?? "الملف لا يحتوي على صفوف قابلة للاستيراد", errors };
+
+  const facilities = await prisma.facility.findMany({
+    where: { username: { in: [...wanted.keys()] }, deleted_at: null, role: "FACILITY", is_admin: false, is_manager: false, is_employee: false },
+    select: { id: true, name: true, username: true, facility_type: true },
+  });
+  const found = new Map(facilities.map((facility) => [facility.username, facility]));
+  const notFound = [...wanted.keys()].filter((username) => !found.has(username));
+  const changes = facilities.flatMap((facility) => {
+    const to = wanted.get(facility.username)!;
+    const from = normalizeFacilityTypeOverride(facility.facility_type);
+    return from === to ? [] : [{ id: facility.id, username: facility.username, name: facility.name, from, to }];
+  });
+  const publicChanges = changes.map(({ username, name, from, to }) => ({ username, name, from, to }));
+  const base = { changes: publicChanges, unchanged: facilities.length - changes.length, notFound, errors };
+  if (!apply) return { ...base, applied: false };
+
+  await prisma.$transaction(async (tx) => {
+    for (const change of changes) {
+      await tx.facility.update({ where: { id: change.id }, data: { facility_type: change.to } });
+    }
+    await tx.auditLog.create({
+      data: {
+        facility_id: session.id,
+        user: session.username,
+        action: "IMPORT_FACILITY_TYPES",
+        metadata: { changed: changes.length, changes: changes.map(({ id, from, to }) => ({ id, from, to })) },
+      },
+    });
+  }, { timeout: 60_000 });
+  revalidatePath("/admin/facilities");
+  return { ...base, applied: true };
+}
+
 export async function bulkUpdateFacilityPermission(input: {
   facilityType: FacilityType | "ALL";
   permission: PermissionKey;
@@ -503,12 +585,10 @@ export async function bulkUpdateFacilityPermission(input: {
       where: { deleted_at: null, role: "FACILITY", is_admin: false, is_manager: false, is_employee: false },
       select: { id: true, name: true, username: true, facility_type: true, manager_permissions: true },
     });
+    // النوع المحفوظ صراحةً فقط: تخمين النوع من الاسم يعتبر أي اسم غير واضح «مشفى» فيمنح صلاحيات لمرافق ليست منه.
     const targets = input.facilityType === "ALL"
       ? facilities
-      : facilities.filter((facility) => (
-          normalizeFacilityTypeOverride(facility.facility_type)
-            ?? inferFacilityTypeFromText(facility.name, facility.username)
-        ) === input.facilityType);
+      : facilities.filter((facility) => normalizeFacilityTypeOverride(facility.facility_type) === input.facilityType);
     const changedRows = targets.map((facility) => {
       const before = normalizeManagerPermissionsForRole("FACILITY", facility.manager_permissions);
       const after = normalizeManagerPermissionsForRole("FACILITY", { ...before, [input.permission]: enabled });

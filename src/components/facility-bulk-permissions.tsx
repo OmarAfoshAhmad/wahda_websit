@@ -11,7 +11,7 @@ import { FACILITY_SENSITIVE_KEYS, PERMISSION_DEFINITIONS, getAllowedPermissionKe
 const FACILITY_PERMISSION_OPTIONS = PERMISSION_DEFINITIONS.filter((item) => getAllowedPermissionKeysForRole("FACILITY").includes(item.key));
 import { Button } from "@/components/ui";
 
-export function FacilityBulkPermissions() {
+export function FacilityBulkPermissions({ untypedCount }: { untypedCount: number }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
@@ -24,7 +24,11 @@ export function FacilityBulkPermissions() {
     const label = PERMISSION_DEFINITIONS.find((item) => item.key === permission)?.label ?? permission;
     const verb = operation === "GRANT" ? "منح" : "سحب";
     const targetLabel = facilityType === "ALL" ? "كل أنواع المرافق" : getFacilityTypeLabel(facilityType);
-    if (!window.confirm(`${verb} صلاحية «${label}» ${operation === "GRANT" ? "لجميع" : "من جميع"} مرافق «${targetLabel}»؟`)) return;
+    const untypedNote = untypedCount === 0 ? ""
+      : facilityType === "ALL"
+        ? `\n\nتنبيه: يشمل ذلك ${untypedCount.toLocaleString("ar-LY")} مرفقاً لم يُحدَّد نوعه.`
+        : `\n\nملاحظة: ${untypedCount.toLocaleString("ar-LY")} مرفقاً بلا نوع محدد لا يشملها هذا الإجراء. حدّد نوعها من زر التعديل أولاً.`;
+    if (!window.confirm(`${verb} صلاحية «${label}» ${operation === "GRANT" ? "لجميع" : "من جميع"} مرافق «${targetLabel}»؟${untypedNote}`)) return;
     // صلاحية مالية حساسة تُمنح جماعيًا: تأكيد مكتوب، فالأصل أن تُمنح لمرفق بمرفق بعد مراجعته.
     if (operation === "GRANT" && (FACILITY_SENSITIVE_KEYS as ReadonlyArray<string>).includes(permission)
       && window.prompt(`تنبيه: «${label}» صلاحية مالية حساسة، ومنحها جماعيًا يشمل كل مرافق «${targetLabel}» وفروعها. اكتب «تأكيد» للمتابعة.`)?.trim() !== "تأكيد") return;

@@ -12,6 +12,7 @@ import { FacilityEditModal } from "@/components/facility-edit-modal";
 import { FacilityDeleteButton } from "@/components/facility-delete-button";
 import { FacilityRecycleActions } from "@/components/facility-recycle-actions";
 import { FacilityImportUploader } from "@/components/facility-import-uploader";
+import { FacilityTypeImport } from "@/components/facility-type-import";
 import { PaginationButtons } from "@/components/pagination-buttons";
 import { PrintButton } from "@/components/print-button";
 import { formatDateTripoli } from "@/lib/datetime";
@@ -83,7 +84,7 @@ export default async function FacilitiesPage({
     ...(type && ["HOSPITAL", "PHARMACY", "DENTAL", "OPTICS", "PHYSIOTHERAPY", "EQUESTRIAN"].includes(type) ? { facility_type: type } : {}),
   };
 
-  const [facilities, totalCount, allFacilities] = await Promise.all([
+  const [facilities, totalCount, allFacilities, untypedCount] = await Promise.all([
     prisma.facility.findMany({
       where,
       orderBy:
@@ -121,6 +122,13 @@ export default async function FacilitiesPage({
         _count: { select: { transactions: { where: { is_cancelled: false } } } },
         deleted_at: true,
         manager_permissions: true,
+      },
+    }),
+    // المرافق التي يشملها المنح الجماعي ولا نوع محفوظاً لها (لا تدخل في أي منح لنوع محدد).
+    prisma.facility.count({
+      where: {
+        deleted_at: null, role: "FACILITY", is_admin: false, is_manager: false, is_employee: false,
+        OR: [{ facility_type: null }, { facility_type: "" }],
       },
     }),
   ]);
@@ -198,7 +206,7 @@ export default async function FacilitiesPage({
           </div>
         </div>
 
-        {canManagePermissions && !isDeletedView ? <FacilityBulkPermissions /> : null}
+        {canManagePermissions && !isDeletedView ? <FacilityBulkPermissions untypedCount={untypedCount} /> : null}
 
         <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
           {/* قائمة المرافق */}
@@ -382,6 +390,7 @@ export default async function FacilitiesPage({
             {(session.role === "ADMIN" || canAdd) && (
               <Card className="p-4">
                 <FacilityImportUploader />
+                {canEdit ? <div className="mt-4"><FacilityTypeImport /></div> : null}
                 <div className="mt-4 border-t border-slate-100 dark:border-slate-800 pt-4">
                   <h3 className="mb-3 text-sm font-black text-slate-900 dark:text-white">إضافة مرفق جديد يدوياً</h3>
                   <CreateFacilityForm />
